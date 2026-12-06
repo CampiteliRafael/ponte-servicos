@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export type AccountBlockReviewDecision =
   'MAINTAIN_BLOCK' | 'MODIFY_BLOCK' | 'REVOKE_BLOCK';
 
@@ -13,7 +15,11 @@ export interface PendingBlockReview {
   };
 }
 
-async function readResponse<T>(response: Response): Promise<T> {
+async function readResponse<T>(
+  response: Response,
+  notifyUnauthorized = true,
+): Promise<T> {
+  if (notifyUnauthorized) notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;
@@ -34,7 +40,11 @@ async function getCsrfToken(): Promise<string> {
   return (await readResponse<{ csrfToken: string }>(response)).csrfToken;
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(
+  path: string,
+  body: unknown,
+  notifyUnauthorized = true,
+): Promise<T> {
   const csrfToken = await getCsrfToken();
   const response = await fetch(path, {
     method: 'POST',
@@ -46,7 +56,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     },
     body: JSON.stringify(body),
   });
-  return readResponse<T>(response);
+  return readResponse<T>(response, notifyUnauthorized);
 }
 
 export function requestBlockReview(input: {
@@ -57,6 +67,7 @@ export function requestBlockReview(input: {
   return post<{ submitted: true; reviewToken?: string }>(
     '/api/account/block-review',
     input,
+    false,
   );
 }
 
@@ -66,7 +77,7 @@ export function getBlockReviewStatus(token: string) {
     decision: AccountBlockReviewDecision | null;
     decisionReason: string | null;
     reviewedAt: string | null;
-  }>('/api/account/block-review/status', { token });
+  }>('/api/account/block-review/status', { token }, false);
 }
 
 export async function listPendingBlockReviews(): Promise<PendingBlockReview[]> {

@@ -1,6 +1,8 @@
 import type { ProviderServiceCategory } from './auth-client';
 
 export type ServiceRequestMode = 'IN_PERSON' | 'REMOTE';
+import { notifySessionExpired } from './session-events';
+
 export type ServiceRequestStatus =
   'OPEN' | 'CONTRACTED' | 'CANCELLED' | 'EXPIRED';
 
@@ -60,6 +62,7 @@ export class ServiceRequestApiError extends Error {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;

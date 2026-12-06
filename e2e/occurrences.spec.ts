@@ -557,7 +557,7 @@ test.describe('jornada de ocorrências e cancelamentos', () => {
         has: page.getByRole('heading', { name: secondContractTitle }),
       });
       await contract
-        .getByLabel('Motivo do cancelamento')
+        .getByLabel('Justificativa da proposta')
         .fill('As partes decidiram encerrar a contratação.');
       await contract
         .getByLabel('Termos do acordo entre as partes')

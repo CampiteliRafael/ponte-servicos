@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export type ContractStatus =
   | 'AWAITING_INITIAL_PAYMENT'
   | 'IN_PROGRESS'
@@ -87,6 +89,7 @@ export class ContractApiError extends Error {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;

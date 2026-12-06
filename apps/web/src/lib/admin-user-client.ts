@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export interface AdminUserRecord {
   id: string;
   fullName: string;
@@ -14,6 +16,7 @@ export interface AdminUserRecord {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;

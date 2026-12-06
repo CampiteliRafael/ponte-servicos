@@ -537,6 +537,70 @@ test.describe('autenticação web', () => {
     await expect(page.getByLabel('E-mail')).toBeVisible();
   });
 
+  test('sessão expirada em uma rota autenticada limpa o estado e redireciona para login', async ({
+    page,
+  }) => {
+    const account = await registerClient(page);
+    await page.getByRole('link', { name: 'Ir para login' }).click();
+    await loginWith(page, account);
+
+    await page.route('**/api/auth/me', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Authentication required.' }),
+      }),
+    );
+    await page.route('**/api/contracts/mine', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Authentication required.' }),
+      }),
+    );
+    await page.goto('/contracts');
+
+    await page.waitForURL('**/login');
+    await expect(page.getByLabel('E-mail')).toBeVisible();
+  });
+
+  test('logout encaminha ao login mesmo quando o servidor já expirou a sessão', async ({
+    page,
+  }) => {
+    const account = await registerClient(page);
+    await page.getByRole('link', { name: 'Ir para login' }).click();
+    await loginWith(page, account);
+
+    await page.route('**/api/auth/me', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Authentication required.' }),
+      }),
+    );
+    await page.route('**/api/auth/logout', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Authentication required.' }),
+      }),
+    );
+
+    await page
+      .getByRole('button', { name: `Conta de ${account.fullName}` })
+      .click();
+    const accountOptions = page.getByRole('region', {
+      name: 'Opções da conta',
+    });
+    await expect(
+      accountOptions.getByRole('button', { name: 'Sair' }),
+    ).toBeVisible();
+    await accountOptions.getByRole('button', { name: 'Sair' }).click();
+
+    await page.waitForURL('**/login');
+    await expect(page.getByLabel('E-mail')).toBeVisible();
+  });
+
   test('recusa credenciais inválidas sem criar sessão autenticada', async ({
     page,
     context,
