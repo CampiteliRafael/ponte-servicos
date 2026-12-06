@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-client';
+import { notifySessionExpired } from './session-events';
 import type { ProviderServiceCategory } from './auth-client';
 
 export type ProviderServiceMode = 'IN_PERSON' | 'REMOTE';
@@ -33,6 +34,7 @@ export interface ProviderSearch {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;

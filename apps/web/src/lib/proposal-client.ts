@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export type ProposalStatus =
   'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'CANCELLED' | 'EXPIRED';
 
@@ -69,6 +71,7 @@ export class ProposalApiError extends Error {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;

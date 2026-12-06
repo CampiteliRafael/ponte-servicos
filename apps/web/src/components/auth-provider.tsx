@@ -10,7 +10,13 @@ import {
   type ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
-import { getCurrentUser, logout, type AuthUser } from '@/lib/auth-client';
+import {
+  AuthApiError,
+  getCurrentUser,
+  logout,
+  type AuthUser,
+} from '@/lib/auth-client';
+import { onSessionExpired } from '@/lib/session-events';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -30,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const refreshSequence = useRef(0);
+  const expiredSessionHandled = useRef(false);
 
   const refresh = useCallback(async () => {
     const sequence = ++refreshSequence.current;
@@ -41,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // must never overwrite the result of that newer operation.
       if (sequence !== refreshSequence.current) return;
       setUser(currentUser);
+      expiredSessionHandled.current = currentUser === null;
       setLoading(false);
     } catch {
       if (sequence !== refreshSequence.current) return;
@@ -59,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Use it directly instead of making a second /auth/me request that could
     // fail or race with the initial session lookup.
     refreshSequence.current += 1;
+    expiredSessionHandled.current = false;
     setUser(authenticatedUser);
     setSessionError(null);
     setLoading(false);
@@ -75,12 +84,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     refreshSequence.current += 1;
-    await logout();
+    try {
+      await logout();
+    } catch (error) {
+      // An expired or already-revoked session is already signed out on the
+      // server. Finish the local transition instead of trapping the user.
+      if (!(error instanceof AuthApiError && error.status === 401)) throw error;
+    }
+    expiredSessionHandled.current = true;
     setUser(null);
     setSessionError(null);
     setLoading(false);
     router.replace('/login');
   }, [router]);
+
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (expiredSessionHandled.current) return;
+        expiredSessionHandled.current = true;
+        refreshSequence.current += 1;
+        setUser(null);
+        setSessionError(null);
+        setLoading(false);
+        router.replace('/login');
+      }),
+    [router],
+  );
 
   useEffect(() => {
     void refresh();

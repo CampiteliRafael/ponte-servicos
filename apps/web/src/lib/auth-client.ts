@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export type AuthUserRole = 'CLIENT' | 'PROVIDER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export interface AuthUser {
@@ -98,6 +100,12 @@ async function mutate<T>(path: string, body?: unknown): Promise<T> {
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  if (
+    response.status === 401 &&
+    !['/auth/login', '/auth/register'].includes(path)
+  ) {
+    notifySessionExpired(response);
+  }
   return readResponse<T>(response);
 }
 

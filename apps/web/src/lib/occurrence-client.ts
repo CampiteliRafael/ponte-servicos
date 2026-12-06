@@ -1,3 +1,5 @@
+import { notifySessionExpired } from './session-events';
+
 export type OccurrenceStatus =
   'OPEN' | 'UNDER_REVIEW' | 'DECISION_ISSUED' | 'REVIEW_PENDING' | 'CLOSED';
 
@@ -112,6 +114,7 @@ export class OccurrenceApiError extends Error {
 }
 
 async function readResponse<T>(response: Response): Promise<T> {
+  notifySessionExpired(response);
   const payload = (await response.json().catch(() => null)) as {
     message?: string | string[];
   } | null;
