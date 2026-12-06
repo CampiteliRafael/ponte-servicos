@@ -282,6 +282,37 @@ p {
   font-size: 1.2rem;
 }
 
+.request-detail-metadata {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.request-detail-metadata > div {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 0.3rem;
+  padding: 0.85rem;
+  border: 1px solid var(--home-border);
+  border-radius: 0.65rem;
+  background: var(--home-soft);
+}
+
+.request-detail-metadata dt {
+  color: var(--home-muted);
+  font-size: 0.78rem;
+}
+
+.request-detail-metadata dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--home-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 .requests-form {
   max-width: 48rem;
 }
@@ -473,6 +504,48 @@ p {
   margin: 0;
 }
 
+.contracts-support-section {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 2px solid var(--home-border);
+}
+
+.contracts-support-section h4 {
+  margin: 0;
+}
+
+.contracts-cancellation-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.contracts-cancellation-form {
+  align-content: start;
+  padding: 1rem;
+  border: 1px solid var(--home-border);
+  border-radius: 0.65rem;
+  background: var(--home-surface);
+}
+
+.contracts-cancellation-form h5 {
+  margin: 0;
+  color: var(--home-brand-950);
+  font-size: 1rem;
+}
+
+.contracts-cancellation-form label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.contracts-cancellation-form textarea {
+  min-height: 6rem;
+}
+
 .contracts-actions {
   display: flex;
   flex-wrap: wrap;
@@ -495,6 +568,14 @@ p {
 }
 
 @media (max-width: 640px) {
+  .request-detail-metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .contracts-cancellation-options {
+    grid-template-columns: 1fr;
+  }
+
   .contracts-actions {
     display: grid;
     grid-template-columns: 1fr;
@@ -502,6 +583,12 @@ p {
 
   .contracts-actions .auth-button {
     width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .request-detail-metadata {
+    grid-template-columns: 1fr;
   }
 }
 

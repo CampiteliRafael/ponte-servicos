@@ -232,7 +232,7 @@ export function RequestDetailWorkspace({ requestId }: { requestId: string }) {
               </span>
             </div>
             <p>{request.description}</p>
-            <dl>
+            <dl className="request-detail-metadata">
               <div>
                 <dt>Categoria</dt>
                 <dd>{request.category}</dd>
