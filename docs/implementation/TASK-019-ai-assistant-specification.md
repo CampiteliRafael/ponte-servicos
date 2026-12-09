@@ -1,0 +1,71 @@
+# TASK-019 — Especificação funcional e arquitetural integrada do assistente
+
+- **Feature:** FEAT-010
+- **Estado:** IN_PROGRESS
+- **Data:** 2026-12-09
+- **Requisitos relacionados:** AI-RF-01 a AI-RF-12 (IDs provisórios em `docs/14-ai-assistant.md`)
+- **Dependências:** auditoria de FEAT-003, FEAT-004 e FEAT-008; ADR-0002, ADR-0004 a ADR-0011 e ADR-0015.
+
+## Objetivo e escopo
+
+Concluir a definição funcional, técnica e arquitetural do assistente conversacional antes de qualquer instalação de dependência ou alteração de código.
+
+A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de implementação claras, com contratos, dependências, decisões, critérios de aceite e testes conhecidos.
+
+## Critérios de conclusão
+
+- [x] Localizar e revisar o fluxo atual de criação de solicitações.
+- [x] Revisar a composição atual do NestJS, persistência e fronteira BFF.
+- [x] Identificar documentos e ADRs relacionados.
+- [ ] Revisar e aprovar requisitos funcionais e limites de atuação.
+- [ ] Definir comportamento de conversas, retomada, mensagens e rascunhos.
+- [ ] Definir contratos HTTP, DTOs, schemas, erros, autorização e idempotência.
+- [ ] Definir modelo físico, relações, constraints, índices e concorrência.
+- [ ] Definir retenção, expiração, exclusão e minimização de dados.
+- [ ] Comparar inferência síncrona, streaming e assíncrona considerando o timeout do BFF.
+- [ ] Avaliar modelo local e alternativas com critérios de qualidade, latência, memória, licença e privacidade.
+- [ ] Decidir se contexto curado atende ou se RAG é necessário.
+- [ ] Definir limites de uso, segurança, observabilidade e recuperação de falhas.
+- [ ] Definir testes convencionais, segurança e avaliação de qualidade da IA.
+- [ ] Atualizar documentos de produto, arquitetura, API, dados, segurança, testes, operação e navegação.
+- [ ] Registrar ADRs relevantes como Proposed ou Accepted conforme aprovação real.
+- [ ] Apresentar especificação consolidada para aprovação explícita.
+
+## Implementação
+
+Nenhuma implementação de aplicação faz parte desta Task.
+
+Arquivos principais já auditados:
+- `apps/api/src/app.module.ts`
+- `apps/api/src/service-requests/service-request.controller.ts`
+- `apps/api/src/service-requests/service-request.service.ts`
+- `apps/api/prisma/schema.prisma`
+- `apps/web/src/lib/service-request-client.ts`
+- `apps/web/src/lib/api-proxy.ts`
+- `apps/web/src/app/api/[...path]/route.ts`
+- `apps/web/src/app/(authenticated)/requests/service-request-workspace.tsx`
+
+## Testes da Task
+
+| Cenário | Tipo | Resultado | Evidência |
+|---|---|---|---|
+| Conferir contrato real de criação e validações | Inspeção de código | Aprovado por inspeção | `service-request.service.ts`, `service-request.controller.ts` |
+| Conferir allowlist e timeout do BFF | Inspeção de código | Aprovado por inspeção | `api-proxy.ts` |
+| Conferir estado do schema e dependências atuais | Inspeção de código/configuração | Aprovado por inspeção | `schema.prisma`, `apps/api/package.json`, `apps/web/package.json` |
+| Validar consistência da especificação entre documentos | Revisão documental | Pendente | A definir |
+
+## Qualidade e documentação
+
+- [x] Auditoria do baseline registrada em `docs/14-ai-assistant.md`.
+- [ ] Documentos relacionados atualizados.
+- [ ] Propostas revisadas com o responsável.
+- [ ] ADRs relevantes avaliadas.
+- [ ] Pendências e limitações registradas.
+- [ ] Especificação aprovada explicitamente.
+
+## Evidências
+
+- Branch: `docs/ai-assistant-conversational-design`.
+- Especificação em evolução: `docs/14-ai-assistant.md`.
+- A auditoria remota não equivale a execução de testes ou validação runtime.
+- Não foram instaladas dependências, criadas migrations ou alterados arquivos de aplicação.
