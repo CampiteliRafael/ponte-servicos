@@ -158,3 +158,384 @@ A fase de definição só estará pronta quando houver:
 - Documentação pertinente atualizada e decisões arquiteturais submetidas à aprovação.
 
 **Este documento é uma proposta de trabalho.** Itens marcados como em definição ou tecnologias candidatas não devem ser tratados como decisões aprovadas nem como autorização para implementar.
+
+
+## 11. Auditoria do estado atual do Ponte
+
+Auditoria realizada na branch de trabalho a partir do código e da documentação existentes. Esta seção descreve o baseline observado, não alterações implementadas para o assistente.
+
+### 11.1. Backend e composição
+
+- A API utiliza NestJS e o monólito modular é a arquitetura aprovada (ADR-0002).
+- A composição atual é centralizada em `apps/api/src/app.module.ts`: controllers e providers dos domínios são registrados no `AppModule`. Os diretórios de domínio organizam os arquivos, mas não há atualmente um `@Module` NestJS independente para `service-requests`.
+- O controller atual está em `apps/api/src/service-requests/service-request.controller.ts`; o caso de uso de criação e as validações estão em `service-request.service.ts`.
+- `ServiceRequestService` é registrado no `AppModule` e está disponível na composição atual. O método público `create(clientId, input, files)` verifica conta ativa e papel CLIENT, valida os dados e persiste a solicitação.
+- Não foi identificada uma camada de IA ou dependência de LLM no manifesto `apps/api/package.json`.
+
+A proposta deverá seguir a composição atual do NestJS. Criar módulos NestJS independentes ou refatorar os domínios é uma decisão arquitetural separada, não um requisito automático desta Feature.
+
+### 11.2. Contrato real de criação de solicitações
+
+O código atual define `CreateServiceRequestInput` com:
+
+| Campo | Tipo/limite observado | Regra |
+|---|---|---|
+| `title` | string, até 120 caracteres | Obrigatório, após trim |
+| `description` | string, até 5.000 caracteres | Obrigatório, após trim |
+| `category` | `ServiceCategory` | Enum permitido |
+| `mode` | `ServiceMode` | `IN_PERSON` ou `REMOTE` |
+| `city` | string opcional, até 120 | Obrigatória para `IN_PERSON` |
+| `state` | string opcional, até 80 | Obrigatória para `IN_PERSON` |
+| `desiredExecutionAt` | string convertível em data válida | Obrigatório |
+
+Categorias atuais: `TECHNOLOGY`, `HOME_REPAIRS`, `CLEANING_MAINTENANCE`, `DESIGN_COMMUNICATION`, `LESSONS_CONSULTING` e `OTHER`.
+
+Modalidades atuais: `IN_PERSON` e `REMOTE`.
+
+O backend rejeita propriedades inesperadas. A data é convertida para `Date`; a solicitação recebe status `OPEN`, `publishedAt` e validade de sete dias calculada no servidor.
+
+O endpoint atual é `POST /api/v1/service-requests`, com multipart/form-data, sessão CLIENT e CSRF. Aceita até três anexos JPEG, PNG, WEBP ou PDF, de até 5 MB cada, com validação de assinatura binária. O método de domínio recebe os anexos já normalizados.
+
+A interface atual utiliza `apps/web/src/lib/service-request-client.ts` e `service-request-workspace.tsx`. O cliente web obtém o token CSRF pelo fluxo existente e trata erros e expiração de sessão. A nova experiência deve seguir essas convenções, sem criar um mecanismo paralelo de autenticação ou tratamento de erros.
+
+### 11.3. BFF e limites de comunicação
+
+- O navegador acessa a API exclusivamente pelo BFF same-origin do Next.js (ADR-0011).
+- O Route Handler catch-all está em `apps/web/src/app/api/[...path]/route.ts`.
+- A allowlist e o encaminhamento estão em `apps/web/src/lib/api-proxy.ts`. Rotas futuras não são expostas automaticamente.
+- O timeout padrão do BFF para o NestJS é de 15 segundos.
+- O limite padrão do corpo é 1 MiB. A criação multipart de solicitações possui exceção específica no BFF; isso não deve ser interpretado como autorização para ampliar o limite geral.
+- Operações mutáveis não recebem retry automático após timeout.
+- O NestJS valida sessão, autorização, CSRF, Origin e credencial interna; o BFF não é autoridade de negócio.
+
+Uma rota de assistente exigirá entradas explícitas na allowlist e testes do proxy. A escolha entre resposta síncrona, streaming ou processamento assíncrono deve considerar o timeout de 15 segundos e ser resolvida antes de implementar.
+
+### 11.4. Persistência e processamento assíncrono
+
+- PostgreSQL é o armazenamento persistente aprovado (ADR-0005); Prisma ORM/Prisma Migrate são aprovados (ADR-0006).
+- `apps/api/prisma/schema.prisma` já contém os modelos de usuário, sessão, solicitação, anexo, proposta, contratação, pagamento, ocorrência e notificação.
+- Não foram identificados modelos de conversa, mensagem ou rascunho do assistente no schema atual.
+- Redis/BullMQ são aprovados para processamento assíncrono, mas PostgreSQL permanece a fonte de verdade (ADR-0009).
+- O worker atual é inicializado separadamente por `apps/api/src/worker/main.ts` e executa tarefas de retenção e ciclo de vida. A fila existente não deve ser reaproveitada para jobs de IA sem avaliação de isolamento, concorrência, retry e operação.
+
+Não foi identificada evidência de extensão pgvector no schema/migrations consultados. Busca vetorial, embeddings e RAG permanecem hipóteses, não requisitos confirmados.
+
+### 11.5. Interface e navegação
+
+- `/requests` é a tela existente para clientes e prestadores; o componente atual combina listagem e criação para CLIENT.
+- A rota `/requests/assistant` ainda não existe no inventário de telas.
+- A experiência de assistente deverá ser restrita a CLIENT, mantendo o formulário atual acessível como alternativa e fallback.
+- A tela deverá utilizar o shell autenticado e os padrões do Design System existentes.
+
+### 11.6. Lacunas identificadas
+
+1. Não há requisitos funcionais específicos do assistente no documento de requisitos atual.
+2. Não há contratos HTTP para conversas, mensagens, rascunhos ou confirmação.
+3. Não há modelo persistente para estado conversacional.
+4. Não há adaptador ou configuração de provedor LLM.
+5. Não há política definida para retenção de mensagens e rascunhos.
+6. Não há estratégia específica para limites de uso, custo, latência ou indisponibilidade do modelo.
+7. Não há testes para saída estruturada de IA, prompt injection, isolamento de conversas ou publicação após confirmação.
+8. A documentação de navegação ainda não contempla a nova tela.
+
+## 12. Requisitos funcionais propostos
+
+Os requisitos abaixo são propostas para discussão. Ainda não foram incorporados ao catálogo normativo de requisitos funcionais.
+
+| ID provisório | Requisito |
+|---|---|
+| AI-RF-01 | O CLIENT autenticado poderá iniciar uma conversa destinada à preparação de uma solicitação. |
+| AI-RF-02 | O cliente poderá enviar mensagens e receber respostas vinculadas à conversa. |
+| AI-RF-03 | O assistente deverá identificar os campos do contrato atual já informados e solicitar esclarecimentos sobre os campos obrigatórios ausentes ou ambíguos. |
+| AI-RF-04 | O backend deverá manter um rascunho estruturado compatível com o contrato de `ServiceRequest`. |
+| AI-RF-05 | O cliente poderá consultar e revisar o rascunho antes da publicação. |
+| AI-RF-06 | O cliente poderá corrigir dados do rascunho, inclusive sem depender exclusivamente da interpretação do modelo. |
+| AI-RF-07 | A publicação exigirá confirmação explícita do cliente sobre uma versão específica do rascunho. |
+| AI-RF-08 | A publicação deverá reutilizar `ServiceRequestService.create` e suas validações, autorização e persistência atuais. |
+| AI-RF-09 | O cliente poderá abandonar uma conversa sem publicar a solicitação. |
+| AI-RF-10 | O cliente não poderá consultar, alterar ou publicar rascunhos de outro usuário. |
+| AI-RF-11 | Indisponibilidade, timeout ou resposta inválida do modelo não poderá gerar uma solicitação parcialmente publicada. |
+| AI-RF-12 | O formulário tradicional continuará funcionando independentemente da disponibilidade do assistente. |
+
+### Fora do escopo inicial proposto
+
+- Criar solicitações sem confirmação humana.
+- Editar, cancelar ou administrar solicitações já publicadas por meio do agente.
+- Enviar propostas, escolher prestadores, negociar preços ou prazos.
+- Aprovar profissionais, decidir ocorrências ou executar pagamentos/reembolsos.
+- Dar ao modelo acesso direto ao Prisma, SQL, Redis ou credenciais.
+- Criar agentes autônomos com permissões amplas.
+- Responder perguntas gerais fora do contexto de preparação de uma solicitação, salvo conteúdo de orientação aprovado.
+- Substituir o formulário tradicional.
+
+## 13. Fluxo funcional detalhado
+
+1. **Início:** o CLIENT abre `/requests/assistant` e inicia uma conversa. O backend cria a conversa associada ao usuário autenticado.
+2. **Entrada:** o cliente envia uma mensagem. O backend valida tamanho, frequência, sessão, CSRF, propriedade e estado da conversa.
+3. **Contextualização:** a aplicação carrega apenas o histórico e o rascunho pertencentes à conversa. Informações de domínio confiáveis são fornecidas ao modelo por contexto controlado.
+4. **Inferência:** o modelo recebe instruções de escopo limitado e deve retornar uma resposta ao usuário e uma atualização estruturada candidata para o rascunho.
+5. **Validação:** o backend valida a estrutura, enumera campos permitidos, aplica limites e rejeita valores inválidos. A saída do modelo nunca é considerada dado confiável.
+6. **Persistência:** a mensagem do usuário, o resultado do assistente e a versão atualizada do rascunho são persistidos com ordenação e controle de concorrência.
+7. **Esclarecimento:** enquanto houver informação obrigatória ausente ou ambígua, o assistente solicita esclarecimentos. Não deve inventar dados nem inferir cidade, prazo ou modalidade sem evidência.
+8. **Revisão:** quando o rascunho estiver completo, a interface apresenta os dados em formato editável e um resumo explícito. A prontidão é calculada pelo backend, não apenas declarada pelo modelo.
+9. **Confirmação:** o cliente confirma a versão apresentada. A confirmação deve incluir uma referência à versão/hash do rascunho revisado e um identificador idempotente.
+10. **Publicação:** o backend revalida a sessão, propriedade, estado, versão e dados; chama o caso de uso existente de criação; persiste o resultado e vincula a solicitação publicada à conversa.
+11. **Resultado:** a interface mostra a solicitação retornada pelo backend. Se a publicação falhar, a conversa e o rascunho permanecem disponíveis para correção ou nova tentativa segura.
+
+A confirmação não deve ser executada por tool call do modelo. É uma ação explícita da interface e do usuário autenticado.
+
+## 14. Contratos HTTP — proposta inicial
+
+Os caminhos abaixo são candidatos para discussão e não representam endpoints existentes.
+
+| Método | Caminho candidato | Finalidade | Acesso |
+|---|---|---|---|
+| POST | `/api/v1/assistant/conversations` | Criar conversa | CLIENT + sessão + CSRF |
+| GET | `/api/v1/assistant/conversations` | Listar conversas do próprio CLIENT, se retomada for aprovada | CLIENT + sessão |
+| GET | `/api/v1/assistant/conversations/:conversationId` | Consultar conversa, mensagens e estado do rascunho | Proprietário + sessão |
+| POST | `/api/v1/assistant/conversations/:conversationId/messages` | Enviar mensagem e iniciar turno do assistente | Proprietário + sessão + CSRF |
+| PATCH | `/api/v1/assistant/conversations/:conversationId/draft` | Corrigir campos estruturados manualmente | Proprietário + sessão + CSRF |
+| POST | `/api/v1/assistant/conversations/:conversationId/confirm` | Confirmar versão do rascunho e publicar | Proprietário + sessão + CSRF |
+| POST | `/api/v1/assistant/conversations/:conversationId/abandon` | Abandonar conversa | Proprietário + sessão + CSRF |
+
+O contrato final deverá especificar DTOs, schemas, limites, respostas, códigos de erro, paginação se necessária, concorrência e idempotência. A listagem e a retomada de conversas dependem da decisão sobre persistência e experiência de continuidade.
+
+### 14.1. Decisão pendente: duração da inferência
+
+O BFF possui timeout padrão de 15 segundos. Modelos locais podem ultrapassar esse limite dependendo do hardware, tamanho do contexto e modelo selecionado.
+
+Alternativas a avaliar:
+
+- **Síncrona:** a requisição aguarda a inferência; mais simples, mas precisa demonstrar que o tempo cabe no limite do BFF ou requer decisão específica de timeout.
+- **Streaming:** entrega tokens progressivamente; melhora a percepção de resposta, mas exige suporte explícito no BFF, cancelamento, persistência e tratamento de desconexão.
+- **Assíncrona:** persiste a mensagem, agenda o processamento e retorna estado pendente; aproveita BullMQ, mas exige estados de processamento, worker, polling/eventos, retries e idempotência.
+
+Não alterar o timeout global de 15 segundos por conveniência. A alternativa deverá ser escolhida após uma prova de desempenho com o modelo candidato e comparação de complexidade.
+
+## 15. Modelo de dados — proposta conceitual
+
+Os nomes são conceituais e não representam models Prisma aprovados.
+
+### AssistantConversation
+
+Representa uma sessão de preparação de solicitação.
+
+- Identificador UUID.
+- Proprietário ligado a `User`.
+- Estado da conversa.
+- Referência à versão atual do rascunho.
+- Instantes de criação, atualização e última atividade.
+- Expiração/encerramento conforme política de retenção.
+- Referência opcional à solicitação criada após publicação.
+
+### AssistantMessage
+
+Representa uma mensagem da conversa.
+
+- Identificador UUID.
+- Referência à conversa.
+- Sequência monotônica por conversa.
+- Papel controlado pelo backend: USER ou ASSISTANT; mensagens SYSTEM/TOOL não devem ser expostas como mensagens normais ao usuário.
+- Conteúdo textual.
+- Estado de processamento, quando inferência assíncrona for adotada.
+- Metadados técnicos mínimos, como provedor/modelo e duração, sem guardar segredos.
+- Instante de criação e conclusão.
+
+### ServiceRequestDraft
+
+Representa a preparação estruturada, separada da solicitação publicada.
+
+- Identificador UUID e referência à conversa.
+- Versão incremental.
+- Campos de negócio compatíveis com `CreateServiceRequestInput`.
+- Estado próprio do rascunho.
+- Lista de campos ausentes/ambíguos calculada pelo backend.
+- Hash da versão apresentada para confirmação.
+- Instantes de criação e atualização.
+
+A proposta favorece separar mensagens e rascunho para que o estado de negócio não dependa da releitura de todo o histórico. Ainda será necessário decidir se cada versão do rascunho será preservada ou somente a versão atual.
+
+### Relações e integridade propostas
+
+- USER 1:N AssistantConversation.
+- AssistantConversation 1:N AssistantMessage.
+- AssistantConversation 1:N ServiceRequestDraft (se versões forem persistidas) ou 1:1 (se somente a versão atual for mantida).
+- AssistantConversation 0:1 ServiceRequest após publicação.
+- Todas as consultas e mutações devem filtrar pelo proprietário no backend.
+- Exclusão de usuário/conversa deve respeitar a política de retenção e integridade definida; não adotar cascade sem avaliar auditoria e dados vinculados.
+
+### Estados candidatos
+
+Conversa: `ACTIVE`, `PROCESSING`, `READY_FOR_REVIEW`, `PUBLISHED`, `ABANDONED`, `EXPIRED`, `FAILED`.
+
+Rascunho: `INCOMPLETE`, `READY_FOR_REVIEW`, `CONFIRMED`, `PUBLISHED`, `DISCARDED`.
+
+Mensagem, caso haja processamento assíncrono: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`.
+
+Esses estados são candidatos. A modelagem final deve evitar estados redundantes ou combinações impossíveis. A transição para PUBLISHED deverá ser atômica com a criação da solicitação ou recuperável por mecanismo idempotente.
+
+## 16. Arquitetura de aplicação — proposta
+
+A integração deverá seguir o fluxo:
+
+```mermaid
+flowchart TD
+  UI["Next.js: /requests/assistant"] --> BFF["BFF same-origin /api/*"]
+  BFF --> API["NestJS: AssistantController"]
+  API --> AUTH["Sessão, CSRF, autorização e limites"]
+  AUTH --> APP["AssistantApplicationService"]
+  APP --> STORE["PostgreSQL / Prisma"]
+  APP --> ORCH["Assistant orchestration"]
+  ORCH --> LLM["LLM provider adapter"]
+  LLM --> MODEL["Ollama ou provedor selecionado"]
+  APP --> DOMAIN["ServiceRequestService.create"]
+  DOMAIN --> DB["PostgreSQL"]
+```
+
+Responsabilidades:
+
+- **AssistantController:** fronteira HTTP, autenticação/autorização e validação de entrada, seguindo o padrão atual dos controllers.
+- **AssistantApplicationService:** casos de uso de conversa, mensagens, rascunho, confirmação e abandono.
+- **Orquestrador:** constrói contexto limitado, solicita inferência e interpreta o resultado estruturado. Não possui acesso irrestrito a repositórios ou serviços de domínio.
+- **LLM provider adapter:** encapsula protocolo, modelo, timeout, configuração e erros do provedor. A aplicação não deve depender diretamente de SDK específico.
+- **Persistência:** repositórios/Prisma para conversas, mensagens e rascunhos, com transações e constraints.
+- **ServiceRequestService:** permanece responsável por validar e publicar a solicitação.
+- **Next.js/BFF:** mantém a comunicação same-origin e a allowlist explícita.
+
+O código atual registra controllers e providers no `AppModule`. A implementação deverá seguir esse padrão de composição, salvo decisão arquitetural posterior aprovada.
+
+## 17. Estratégia de IA e conhecimento — alternativas
+
+### 17.1. Inferência
+
+Candidata inicial: Ollama em ambiente local, acessado pelo backend. O modelo candidato Qwen 3 4B ainda precisa ser validado quanto a licença, compatibilidade, memória, latência, qualidade em português e capacidade de saída estruturada.
+
+A avaliação deve comparar pelo menos:
+- Modelo local pequeno executado no hardware disponível.
+- Modelo local alternativo de tamanho semelhante.
+- API hospedada, apenas como comparação técnica e de qualidade, considerando custo, privacidade e necessidade de credenciais.
+
+Não assumir que a saída JSON do modelo é válida: o backend deve parsear, validar e rejeitar estruturas fora do schema.
+
+### 17.2. Orquestração
+
+Alternativas:
+- Chamada direta ao provedor com prompts e validação explícita: menor abstração e melhor para compreender o fluxo inicial.
+- LangChain.js: útil se a integração exigir abstrações reutilizáveis de modelos, prompts, parsers ou retrievers.
+- LangGraph.js: útil se o fluxo exigir estado explícito, nós, ciclos, recuperação e interrupções; não é requisito para uma conversa simples com aprovação humana.
+
+A recomendação inicial é provar o fluxo com integração direta e contratos próprios. Adotar LangChain/LangGraph somente quando um problema concreto justificar a abstração.
+
+### 17.3. Conhecimento do Ponte e RAG
+
+O assistente precisa conhecer categorias, modalidades, campos obrigatórios, limites e orientações confiáveis para solicitar serviços. Esse conteúdo é pequeno e estruturado no código/documentação atual.
+
+Alternativas:
+- Injetar contexto curado e versionado diretamente no prompt.
+- Consultar uma fonte estruturada de metadados do domínio.
+- Adotar RAG/embeddings somente se o corpus de conhecimento crescer ou exigir recuperação semântica.
+
+Não há justificativa confirmada para introduzir pgvector ou uma pipeline de embeddings nesta primeira etapa. RAG não deve ser adotado apenas para demonstrar tecnologia.
+
+## 18. Segurança, privacidade e confiabilidade — controles a especificar
+
+- Toda conversa pertence a um CLIENT autenticado e ativo.
+- Cada leitura ou mutação verifica proprietário no backend; UUID não é autorização.
+- Operações mutáveis seguem CSRF e Origin existentes.
+- A saída do modelo é não confiável e validada por schema, limites e enums.
+- O modelo não escolhe o usuário, papel, ownerId, status final, prazo de validade, preço, pagamentos ou permissões.
+- O modelo não publica a solicitação nem invoca diretamente serviços de domínio.
+- Prompt injection em mensagens deve ser tratado como entrada não confiável; contexto recuperado não pode sobrescrever instruções de sistema.
+- Limitar tamanho de mensagem, histórico/contexto enviado ao modelo, frequência por usuário, concorrência, tokens e tempo de inferência.
+- Não registrar texto integral de mensagens por padrão em logs técnicos.
+- Segredos e credenciais do provedor permanecem no backend e fora do GitHub.
+- Timeout, indisponibilidade e respostas malformadas não devem corromper o histórico nem publicar dados.
+- Confirmação deve ser vinculada à versão exata do rascunho revisado; alterações posteriores invalidam a confirmação anterior.
+- Repetição de confirmação deve retornar o mesmo resultado ou um conflito seguro, nunca criar solicitações duplicadas.
+- A política de retenção deve contemplar mensagens, rascunhos, conversas abandonadas, falhas, exclusão e dados pessoais.
+- O provedor local não deve ser exposto à rede pública. Se houver API hospedada, avaliar transferência de dados, região, retenção, termos e custos.
+
+A política de retenção ainda depende de decisão do responsável. Não presumir prazo ou exclusão automática.
+
+## 19. Testes, avaliação e observabilidade — plano proposto
+
+### Testes convencionais
+
+- Unitários: parser/schema da saída, validação de rascunho, campos ausentes, transições e política de confirmação.
+- Integração PostgreSQL: criação/recuperação de conversas, ordenação de mensagens, versões do rascunho, constraints, transações, expiração e isolamento por proprietário.
+- Integração HTTP: sessão, CSRF, Origin, BFF allowlist, códigos HTTP, limites e erros do provedor.
+- Contrato do provedor: timeout, indisponibilidade, resposta inválida, JSON incompleto e cancelamento.
+- E2E: iniciar conversa, esclarecer informações, editar rascunho, revisar, confirmar e encontrar a solicitação criada.
+- Segurança: IDOR entre usuários, prompt injection, conteúdo malicioso, tentativa de forçar publicação, dados extras, enums inválidos e confirmação duplicada.
+- Regressão: formulário tradicional continua publicando pelo fluxo atual sem depender do assistente.
+
+### Avaliação de qualidade da IA
+
+Manter conjunto versionado de casos sintéticos em português cobrindo diferentes categorias, modalidades, descrições incompletas, ambiguidade, informações conflitantes, tentativas de manipulação e pedidos fora de escopo.
+
+Métricas candidatas:
+- Precisão dos campos extraídos.
+- Taxa de campos obrigatórios corretamente identificados como ausentes.
+- Taxa de dados inventados.
+- Taxa de respostas estruturadas válidas.
+- Taxa de conclusão sem intervenção desnecessária.
+- Latência p50/p95 e taxa de timeout.
+- Consumo de tokens/custo quando aplicável.
+- Taxa de publicação duplicada (meta zero).
+
+A avaliação deverá separar qualidade do modelo de validação determinística do backend. Nenhuma métrica isolada substitui revisão humana.
+
+### Observabilidade
+
+Registrar metadados operacionais mínimos: identificador de correlação, conversa (identificador opaco), provedor/modelo, duração, contagem de tokens quando disponível, status, timeout e classe de erro. Evitar conteúdo integral de mensagens e dados pessoais em logs.
+
+LangSmith é uma alternativa candidata, não aprovada. Antes de adotá-lo, avaliar envio de prompts/respostas a terceiros, retenção, mascaramento e opção de execução local.
+
+## 20. Questões que precisam de decisão antes da especificação final
+
+1. **Retomada:** o cliente poderá listar e retomar conversas anteriores ou cada acesso iniciará uma nova conversa?
+2. **Histórico:** mensagens completas serão persistidas ou será mantido apenas contexto resumido e rascunho estruturado?
+3. **Retenção:** qual prazo para conversas abandonadas, mensagens e rascunhos? A solicitação publicada deve permanecer no domínio de negócio e não ser apagada junto com o histórico do assistente.
+4. **Anexos:** o fluxo conversacional deverá aceitar arquivos já na primeira versão ou a anexação ficará no formulário tradicional/etapa de revisão?
+5. **Inferência:** devemos priorizar execução local via Ollama para a primeira versão, aceitando limitações de desempenho, ou comparar formalmente com API hospedada antes da escolha?
+6. **Processamento:** síncrono, streaming ou assíncrono? A decisão depende da medição de latência e do timeout atual de 15 segundos do BFF.
+7. **RAG:** o conteúdo inicial será pequeno o suficiente para contexto curado, deixando embeddings/pgvector para uma necessidade comprovada?
+8. **Falha do provedor:** o cliente poderá continuar editando o rascunho manualmente e publicar pelo mesmo fluxo mesmo quando o modelo estiver indisponível?
+
+As respostas devem ser registradas como decisões aprovadas somente após discussão explícita.
+
+## 21. Documentos que deverão ser atualizados ao concluir a definição
+
+| Documento | Alteração prevista |
+|---|---|
+| `docs/02-functional-requirements.md` | Requisitos funcionais AI-RF, atores, regras e limites do assistente |
+| `docs/04-architecture.md` | Fronteiras, fluxo de inferência, integração com domínio e worker se aprovado |
+| `docs/06-api-guidelines.md` | Contratos finais de conversa, mensagem, rascunho e confirmação, identificados como planejados até implementação |
+| `docs/07-data-model.md` | Entidades, relações, índices, constraints, estados e retenção |
+| `docs/08-testing-and-ci.md` | Matriz de cenários convencionais, segurança e avaliação da IA |
+| `docs/09-environment-and-operations.md` | Configuração local do provedor, segredos, execução e troubleshooting |
+| `docs/10-security.md` | Ameaças, dados enviados ao modelo, prompt injection, limites e logs |
+| `docs/12-screen-map-and-navigation.md` | Rota, perfil CLIENT, estados e navegação |
+| `docs/adr/README.md` | Índice de ADRs propostas/aceitas, quando houver decisão arquitetural |
+| `docs/implementation/README.md` | Registro da Feature e Tasks |
+| `README.md` | Referência à documentação do assistente, quando a especificação estiver consolidada |
+
+As ADRs só serão criadas para decisões arquiteturais relevantes após comparação de alternativas e aprovação. A documentação técnica poderá conter propostas sem transformá-las em decisões Accepted.
+
+## 22. Critério de conclusão da fase de definição
+
+A fase de definição será considerada concluída quando:
+
+- O escopo funcional e os requisitos estiverem revisados e vinculados às regras atuais.
+- As questões abertas da seção 20 estiverem respondidas ou explicitamente adiadas com impacto conhecido.
+- Os contratos HTTP estiverem especificados com schemas, respostas, erros, autorização e idempotência.
+- O modelo de persistência e a política de retenção estiverem definidos.
+- A estratégia de inferência e o tratamento de latência estiverem escolhidos com evidência ou critérios de validação.
+- A necessidade de RAG, filas, streaming e bibliotecas estiver justificada.
+- A integração com `ServiceRequestService.create` estiver descrita sem duplicar regras.
+- A estratégia de segurança, testes, avaliação e observabilidade estiver documentada.
+- Todos os documentos pertinentes estiverem atualizados e coerentes entre si.
+- As decisões relevantes estiverem registradas em ADRs com estado correto.
+- O responsável pelo projeto tiver revisado e aprovado explicitamente a especificação.
+
+Até esse ponto, todo o conteúdo permanece proposta de desenho. Nenhuma dependência, migration, infraestrutura ou código de aplicação está autorizado por este documento.
