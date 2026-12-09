@@ -19,6 +19,7 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Identificar documentos e ADRs relacionados.
 - [ ] Revisar e aprovar requisitos funcionais e limites de atuação.
 - [ ] Definir comportamento completo de conversas, retomada, mensagens e rascunhos (decisão parcial registrada: expiração após 24 horas sem interação do cliente; critério exato de atividade e retomada ainda pendentes).
+- [x] Definir a abordagem inicial para anexos (fora da conversa; inclusão/remoção na etapa de revisão, reutilizando o fluxo multipart e as validações existentes).
 - [ ] Definir contratos HTTP, DTOs, schemas, erros, autorização e idempotência.
 - [ ] Definir modelo físico, relações, constraints, índices e concorrência.
 - [ ] Detalhar tecnicamente retenção, expiração, exclusão e minimização de dados (decisão funcional parcial aprovada: histórico, mensagens e rascunho existem somente enquanto a conversa estiver ativa; remover ao abandonar, expirar após 24 horas ou concluir a publicação; solicitação publicada permanece no domínio de solicitações).
