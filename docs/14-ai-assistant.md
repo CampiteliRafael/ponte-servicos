@@ -92,24 +92,35 @@ Uma solicitação publicada não deve ser confundida com um rascunho. O rascunho
 
 Foi aprovado que uma conversa deverá expirar após **24 horas sem interação do cliente**. A finalidade é permitir que o cliente consulte informações e esclareça dúvidas ao longo do processo, sem manter conversas ativas indefinidamente.
 
-Comportamento proposto para detalhamento técnico:
+- Ao atingir 24 horas sem interação, a conversa deixa de aceitar novas mensagens ou confirmação do rascunho e deve ser removida da persistência.
+- O prazo deverá ser renovado quando o cliente enviar uma mensagem válida. Abrir ou visualizar a conversa, sem enviar mensagem, não renova o prazo.
+- A expiração e a limpeza devem ser executadas pelo backend, sem depender de o navegador permanecer aberto.
+- O cliente poderá iniciar uma nova conversa após a remoção; uma conversa expirada não será reaberta.
 
-- Ao atingir 24 horas sem interação, a conversa transita para o estado `EXPIRED` e deixa de aceitar novas mensagens ou confirmação do rascunho.
-- A expiração da conversa não implica, por si só, exclusão imediata das mensagens ou do rascunho. A retenção desses dados é uma política independente e ainda precisa ser definida.
-- Uma conversa expirada não será reaberta; o cliente poderá iniciar uma nova conversa.
-- A proposta é renovar o prazo quando o cliente enviar uma mensagem válida. Abrir ou visualizar a conversa, sem enviar mensagem, não renovaria o prazo. Esse critério de atividade ainda deverá ser confirmado no detalhamento do fluxo.
-- A expiração deverá ser aplicada pelo backend, sem depender de o navegador permanecer aberto. O mecanismo técnico de verificação/expiração será definido junto ao modelo de persistência e ao processamento assíncrono.
+### 6.2. Retenção mínima e exclusão — decisão funcional aprovada
 
-### 6.2. Definições ainda pendentes
+O histórico completo, as mensagens e o rascunho estruturado serão mantidos somente enquanto a conversa estiver ativa. Quando a conversa for encerrada, seus dados conversacionais deverão ser removidos da persistência, sem política de arquivamento ou retenção posterior.
 
-- Se o histórico completo será persistido ou se parte do contexto poderá ser reconstruída a partir do rascunho.
-- Prazo de retenção, exclusão e eventual anonimização das mensagens e rascunhos após expiração.
+Eventos que encerram a conversa e iniciam a remoção:
+
+- **Abandono voluntário:** o cliente escolhe encerrar/abandonar a conversa.
+- **Expiração:** a conversa alcança 24 horas sem interação válida.
+- **Publicação concluída:** o backend confirma a criação da solicitação a partir do rascunho.
+
+A remoção dos dados conversacionais não deverá remover nem alterar uma solicitação já publicada. A solicitação permanece sob responsabilidade do domínio de solicitações e segue suas próprias regras de persistência, retenção e exclusão.
+
+A exclusão deve abranger mensagens, rascunhos e demais dados exclusivos da conversa. Relações, chaves estrangeiras, anexos temporários, logs e metadados operacionais deverão ser avaliados no desenho físico para evitar dados órfãos ou retenção acidental de conteúdo. Logs técnicos não devem preservar cópias do texto das mensagens.
+
+### 6.3. Definições ainda pendentes
+
 - Se o cliente poderá listar e retomar conversas ainda ativas.
+- Como implementar a limpeza confiável no backend, incluindo concorrência entre expiração, envio de mensagem e confirmação de publicação.
 - Como impedir acesso cruzado entre usuários.
 - Como tratar falhas, repetição de requisições e confirmação duplicada.
 - Quais dados pessoais podem aparecer nas mensagens e quais medidas de minimização serão aplicadas.
+- Como tratar eventual obrigação legal ou operacional de retenção de metadados não conversacionais, sem preservar o conteúdo do chat.
 
-A duração de 24 horas para expiração por inatividade está aprovada. A política de retenção e o modelo físico ainda não estão aprovados.
+Estão aprovados o prazo de 24 horas e a remoção dos dados conversacionais ao encerrar a conversa. O mecanismo técnico, o modelo físico e os limites de retenção de metadados ainda precisam ser definidos.
 
 ## 7. Segurança e confiabilidade
 
