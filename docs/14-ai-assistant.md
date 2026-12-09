@@ -146,6 +146,10 @@ Os controles específicos e seus testes deverão ser detalhados na definição t
 
 Foi aprovada a direção inicial de executar um modelo de linguagem localmente por meio do **Ollama**, priorizando um modelo gratuito e sem dependência inicial de uma API hospedada paga. Essa decisão define a modalidade de execução, mas não seleciona ainda um modelo específico nem autoriza instalação ou alteração de infraestrutura.
 
+A preferência de ambiente aprovada é executar o Ollama em **container Docker** durante o desenvolvimento e a operação local do assistente. Essa preferência não é um requisito obrigatório: a execução nativa no Windows poderá ser considerada se medições demonstrarem vantagem relevante de compatibilidade, desempenho ou consumo de recursos. A decisão final deverá considerar resultados no hardware disponível e a facilidade de reproduzir e manter o ambiente.
+
+A configuração inicial deverá considerar processamento por CPU. Não se deve presumir que a GPU AMD integrada estará disponível para aceleração dentro do Docker Desktop/WSL2; essa possibilidade deverá ser verificada separadamente, sem bloquear a avaliação inicial em CPU.
+
 Permanecem candidatas para investigação, sem aprovação de adoção:
 
 - Qwen 3 4B como um dos modelos locais a avaliar; sua licença e adequação ao uso pretendido precisam ser verificadas.
@@ -442,6 +446,8 @@ O código atual registra controllers e providers no `AppModule`. A implementaç�
 ### 17.1. Inferência
 
 Direção aprovada: executar localmente por meio do Ollama e priorizar um modelo gratuito. O backend será o único componente da aplicação autorizado a se comunicar com o serviço local; o navegador não deverá acessar o Ollama diretamente.
+
+Quanto ao ambiente de execução, Docker é a opção preferencial, mas não obrigatória. A avaliação deverá começar com Ollama em container e processamento por CPU. A execução nativa no Windows permanece uma alternativa caso os testes indiquem melhor compatibilidade ou desempenho. A arquitetura do backend deverá depender de uma fronteira de provedor configurável, e não de detalhes do ambiente de execução.
 
 O modelo específico ainda não foi escolhido. Qwen 3 4B permanece como candidato, não como decisão. A avaliação deverá comparar modelos locais compatíveis com Ollama e verificar:
 - Licença e condições de uso, inclusive eventuais restrições comerciais.
