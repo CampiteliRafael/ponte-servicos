@@ -88,15 +88,28 @@ A conversa e o rascunho representam conceitos distintos:
 
 Uma solicitação publicada não deve ser confundida com um rascunho. O rascunho não deve receber estados do ciclo de vida de `ServiceRequest`.
 
-Ainda precisam ser definidos antes da implementação:
+### 6.1. Expiração por inatividade — decisão funcional aprovada
+
+Foi aprovado que uma conversa deverá expirar após **24 horas sem interação do cliente**. A finalidade é permitir que o cliente consulte informações e esclareça dúvidas ao longo do processo, sem manter conversas ativas indefinidamente.
+
+Comportamento proposto para detalhamento técnico:
+
+- Ao atingir 24 horas sem interação, a conversa transita para o estado `EXPIRED` e deixa de aceitar novas mensagens ou confirmação do rascunho.
+- A expiração da conversa não implica, por si só, exclusão imediata das mensagens ou do rascunho. A retenção desses dados é uma política independente e ainda precisa ser definida.
+- Uma conversa expirada não será reaberta; o cliente poderá iniciar uma nova conversa.
+- A proposta é renovar o prazo quando o cliente enviar uma mensagem válida. Abrir ou visualizar a conversa, sem enviar mensagem, não renovaria o prazo. Esse critério de atividade ainda deverá ser confirmado no detalhamento do fluxo.
+- A expiração deverá ser aplicada pelo backend, sem depender de o navegador permanecer aberto. O mecanismo técnico de verificação/expiração será definido junto ao modelo de persistência e ao processamento assíncrono.
+
+### 6.2. Definições ainda pendentes
 
 - Se o histórico completo será persistido ou se parte do contexto poderá ser reconstruída a partir do rascunho.
-- Prazo de retenção, expiração, exclusão e eventual anonimização das mensagens.
-- Como retomar conversas interrompidas e impedir acesso cruzado entre usuários.
+- Prazo de retenção, exclusão e eventual anonimização das mensagens e rascunhos após expiração.
+- Se o cliente poderá listar e retomar conversas ainda ativas.
+- Como impedir acesso cruzado entre usuários.
 - Como tratar falhas, repetição de requisições e confirmação duplicada.
 - Quais dados pessoais podem aparecer nas mensagens e quais medidas de minimização serão aplicadas.
 
-Nenhuma política de retenção ou modelo físico está aprovado nesta versão.
+A duração de 24 horas para expiração por inatividade está aprovada. A política de retenção e o modelo físico ainda não estão aprovados.
 
 ## 7. Segurança e confiabilidade
 
