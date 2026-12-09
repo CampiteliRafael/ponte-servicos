@@ -142,12 +142,19 @@ O desenho deverá contemplar, no mínimo:
 
 Os controles específicos e seus testes deverão ser detalhados na definição técnica.
 
-## 8. Tecnologias e alternativas — não aprovadas
+## 8. Direção aprovada e tecnologias candidatas
 
-As tecnologias abaixo são candidatas para investigação, não decisões de implementação:
+Foi aprovada a direção inicial de executar um modelo de linguagem localmente por meio do **Ollama**, priorizando um modelo gratuito e sem dependência inicial de uma API hospedada paga. Essa decisão define a modalidade de execução, mas não seleciona ainda um modelo específico nem autoriza instalação ou alteração de infraestrutura.
 
-- Ollama e um modelo local para experimentação inicial.
-- Qwen 3 4B como candidato de modelo de linguagem.
+Permanecem candidatas para investigação, sem aprovação de adoção:
+
+- Qwen 3 4B como um dos modelos locais a avaliar; sua licença e adequação ao uso pretendido precisam ser verificadas.
+- LangChain.js para integração com modelos e ferramentas.
+- LangGraph.js para orquestração de fluxos com estado e pontos de aprovação.
+- Embeddings e RAG para consultar conhecimento confiável do Ponte, caso a análise demonstre necessidade.
+- PostgreSQL com pgvector, caso busca semântica seja necessária e a extensão seja compatível com a infraestrutura atual.
+- Zod ou mecanismo de validação já adotado no projeto para validar dados estruturados.
+- LangSmith ou alternativa local para rastreamento e avaliação, após análise de privacidade.
 - LangChain.js para integração com modelos e ferramentas.
 - LangGraph.js para orquestração de fluxos com estado e pontos de aprovação.
 - Embeddings e RAG para consultar conhecimento confiável do Ponte, caso a análise demonstre necessidade.
@@ -155,7 +162,7 @@ As tecnologias abaixo são candidatas para investigação, não decisões de imp
 - Zod ou mecanismo de validação já adotado no projeto para validar dados estruturados.
 - LangSmith ou alternativa local para rastreamento e avaliação, após análise de privacidade.
 
-A seleção deverá considerar compatibilidade com Node.js/NestJS, maturidade, manutenção, custo, execução local, desempenho no hardware disponível, segurança, privacidade e possibilidade de manter o domínio independente dessas bibliotecas.
+A seleção do modelo deverá considerar licença e condições de uso, gratuidade, compatibilidade com Ollama, desempenho no hardware disponível, consumo de memória, latência, qualidade em português, capacidade de produzir saídas estruturadas e segurança. O custo operacional da máquina local também deverá ser considerado. A arquitetura deverá manter o domínio independente do modelo e do provedor.
 
 Não instalar dependências, habilitar extensões, alterar imagens Docker ou modificar a infraestrutura antes da aprovação da definição técnica.
 
@@ -434,12 +441,17 @@ O código atual registra controllers e providers no `AppModule`. A implementaç�
 
 ### 17.1. Inferência
 
-Candidata inicial: Ollama em ambiente local, acessado pelo backend. O modelo candidato Qwen 3 4B ainda precisa ser validado quanto a licença, compatibilidade, memória, latência, qualidade em português e capacidade de saída estruturada.
+Direção aprovada: executar localmente por meio do Ollama e priorizar um modelo gratuito. O backend será o único componente da aplicação autorizado a se comunicar com o serviço local; o navegador não deverá acessar o Ollama diretamente.
 
-A avaliação deve comparar pelo menos:
-- Modelo local pequeno executado no hardware disponível.
-- Modelo local alternativo de tamanho semelhante.
-- API hospedada, apenas como comparação técnica e de qualidade, considerando custo, privacidade e necessidade de credenciais.
+O modelo específico ainda não foi escolhido. Qwen 3 4B permanece como candidato, não como decisão. A avaliação deverá comparar modelos locais compatíveis com Ollama e verificar:
+- Licença e condições de uso, inclusive eventuais restrições comerciais.
+- Gratuidade de disponibilização do modelo, sem confundir isso com custo operacional zero.
+- Requisitos de memória e processamento em relação ao hardware disponível.
+- Latência e estabilidade para o fluxo conversacional.
+- Qualidade das respostas em português e extração dos campos da solicitação.
+- Capacidade de produzir saídas estruturadas que possam ser validadas pelo backend.
+
+Uma API hospedada deixa de ser requisito para a escolha inicial. Poderá ser reconsiderada futuramente se houver necessidade comprovada e nova aprovação.
 
 Não assumir que a saída JSON do modelo é válida: o backend deve parsear, validar e rejeitar estruturas fora do schema.
 
@@ -523,7 +535,7 @@ LangSmith é uma alternativa candidata, não aprovada. Antes de adotá-lo, avali
 2. **Histórico:** mensagens completas serão persistidas ou será mantido apenas contexto resumido e rascunho estruturado?
 3. **Retenção:** qual prazo para conversas abandonadas, mensagens e rascunhos? A solicitação publicada deve permanecer no domínio de negócio e não ser apagada junto com o histórico do assistente.
 4. **Anexos — decisão funcional aprovada:** os arquivos não serão enviados durante a conversa; o cliente poderá adicioná-los ou removê-los na etapa de revisão, antes da confirmação da publicação. O fluxo deverá reutilizar o mecanismo multipart e as validações existentes.
-5. **Inferência:** devemos priorizar execução local via Ollama para a primeira versão, aceitando limitações de desempenho, ou comparar formalmente com API hospedada antes da escolha?
+5. **Inferência — direção aprovada:** utilizar Ollama localmente e priorizar um modelo gratuito. A escolha do modelo específico permanece pendente e deverá ser baseada em licença, compatibilidade, hardware, latência e qualidade em português.
 6. **Processamento:** síncrono, streaming ou assíncrono? A decisão depende da medição de latência e do timeout atual de 15 segundos do BFF.
 7. **RAG:** o conteúdo inicial será pequeno o suficiente para contexto curado, deixando embeddings/pgvector para uma necessidade comprovada?
 8. **Falha do provedor:** o cliente poderá continuar editando o rascunho manualmente e publicar pelo mesmo fluxo mesmo quando o modelo estiver indisponível?
