@@ -24,7 +24,8 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [ ] Definir modelo físico, relações, constraints, índices e concorrência.
 - [ ] Detalhar tecnicamente retenção, expiração, exclusão e minimização de dados (decisão funcional parcial aprovada: histórico, mensagens e rascunho existem somente enquanto a conversa estiver ativa; remover ao abandonar, expirar após 24 horas ou concluir a publicação; solicitação publicada permanece no domínio de solicitações).
 - [ ] Comparar inferência síncrona, streaming e assíncrona considerando o timeout do BFF.
-- [ ] Avaliar modelo local e alternativas com critérios de qualidade, latência, memória, licença e privacidade.
+- [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
+- [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
 - [ ] Decidir se contexto curado atende ou se RAG é necessário.
 - [ ] Definir limites de uso, segurança, observabilidade e recuperação de falhas.
 - [ ] Definir testes convencionais, segurança e avaliação de qualidade da IA.
