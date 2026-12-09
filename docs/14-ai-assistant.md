@@ -35,6 +35,8 @@ O objetivo técnico também é demonstrar integração de IA aplicada a um caso 
 8. Somente após a confirmação explícita, o backend executa o caso de uso existente de criação da solicitação.
 9. A interface apresenta o resultado real retornado pelo backend.
 
+Na primeira versão, os anexos não serão enviados durante a conversa. Eles poderão ser adicionados ou removidos pelo cliente na etapa de revisão do rascunho, antes da confirmação explícita da publicação. A anexação deverá reutilizar o mecanismo multipart, os limites e as validações já existentes no fluxo de criação de solicitações.
+
 A prontidão do rascunho não equivale à aprovação do backend. Todas as validações, permissões e regras atuais continuam obrigatórias no momento da publicação.
 
 ## 4. Integração com o domínio de solicitações
@@ -520,7 +522,7 @@ LangSmith é uma alternativa candidata, não aprovada. Antes de adotá-lo, avali
 1. **Retomada:** o cliente poderá listar e retomar conversas anteriores ou cada acesso iniciará uma nova conversa?
 2. **Histórico:** mensagens completas serão persistidas ou será mantido apenas contexto resumido e rascunho estruturado?
 3. **Retenção:** qual prazo para conversas abandonadas, mensagens e rascunhos? A solicitação publicada deve permanecer no domínio de negócio e não ser apagada junto com o histórico do assistente.
-4. **Anexos:** o fluxo conversacional deverá aceitar arquivos já na primeira versão ou a anexação ficará no formulário tradicional/etapa de revisão?
+4. **Anexos — decisão funcional aprovada:** os arquivos não serão enviados durante a conversa; o cliente poderá adicioná-los ou removê-los na etapa de revisão, antes da confirmação da publicação. O fluxo deverá reutilizar o mecanismo multipart e as validações existentes.
 5. **Inferência:** devemos priorizar execução local via Ollama para a primeira versão, aceitando limitações de desempenho, ou comparar formalmente com API hospedada antes da escolha?
 6. **Processamento:** síncrono, streaming ou assíncrono? A decisão depende da medição de latência e do timeout atual de 15 segundos do BFF.
 7. **RAG:** o conteúdo inicial será pequeno o suficiente para contexto curado, deixando embeddings/pgvector para uma necessidade comprovada?
