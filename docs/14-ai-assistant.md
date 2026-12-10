@@ -467,6 +467,24 @@ Responsabilidades:
 
 O código atual registra controllers e providers no `AppModule`. A implementação deverá seguir esse padrão de composição, salvo decisão arquitetural posterior aprovada.
 
+### 16.1. Processamento assíncrono e notificação SSE — direção aprovada
+
+Foi aprovada a utilização de **Redis Pub/Sub** como mecanismo de notificação entre o worker de processamento das mensagens e o servidor HTTP responsável pelas conexões SSE. A primeira versão não terá escalabilidade horizontal como requisito; o desenho deverá atender à execução atual com uma instância do backend, sem antecipar complexidade de distribuição entre múltiplas instâncias.
+
+Fluxo proposto:
+
+1. A API valida e persiste a mensagem do cliente e agenda o trabalho no BullMQ.
+2. O worker executa a inferência e persiste a resposta e o estado atualizado no PostgreSQL.
+3. Somente após a persistência bem-sucedida, o worker publica um evento mínimo no canal Pub/Sub.
+4. O servidor HTTP recebe o evento e notifica, por SSE, as conexões autorizadas relacionadas à conversa.
+5. O navegador consulta a API para obter o conteúdo e o estado persistidos; o evento não precisa transportar o texto da conversa ou a resposta do modelo.
+
+A escolha busca evitar consultas periódicas ao banco apenas para detectar a conclusão do processamento. O Redis Pub/Sub distribui notificações em tempo real, mas não mantém histórico durável para assinantes desconectados. Portanto, PostgreSQL permanece como fonte de verdade: após reconexão ou perda de notificação, o cliente deverá recuperar o estado atual por meio da API.
+
+A autorização deve ser aplicada no servidor SSE, verificando o proprietário da conversa antes de encaminhar qualquer notificação. O canal Redis será interno e não exposto ao navegador. O payload deve conter somente os identificadores e metadados mínimos necessários para localizar o estado persistido.
+
+Esta decisão não define ainda o contrato final dos eventos, o nome/canal, a estratégia de assinatura, a política de reconexão, nem o tratamento de falhas e duplicidades. Também não autoriza ampliar o timeout global de 15 segundos do BFF. A adaptação específica do BFF para SSE e os mecanismos de cancelamento/desconexão permanecem pendentes de detalhamento.
+
 ## 17. Estratégia de IA e conhecimento — alternativas
 
 ### 17.1. Inferência
