@@ -483,7 +483,9 @@ A escolha busca evitar consultas periódicas ao banco apenas para detectar a con
 
 A autorização deve ser aplicada no servidor SSE, verificando o proprietário da conversa antes de encaminhar qualquer notificação. O canal Redis será interno e não exposto ao navegador. O payload deve conter somente os identificadores e metadados mínimos necessários para localizar o estado persistido.
 
-Esta decisão não define ainda o contrato final dos eventos, o nome/canal, a estratégia de assinatura, a política de reconexão, nem o tratamento de falhas e duplicidades. Também não autoriza ampliar o timeout global de 15 segundos do BFF. A adaptação específica do BFF para SSE e os mecanismos de cancelamento/desconexão permanecem pendentes de detalhamento.
+**Estratégia de assinatura aprovada:** cada processo HTTP do NestJS manterá uma única assinatura Redis compartilhada para o canal de eventos do assistente, em vez de criar uma assinatura Redis por cliente ou por conexão SSE. Essa assinatura recebe as notificações publicadas pelo worker; um distribuidor interno em memória, no próprio processo HTTP, associa o `conversationId` às conexões SSE locais e encaminha cada evento somente às conexões autorizadas daquela conversa. As conexões SSE continuam sendo individuais por navegador; o compartilhamento se aplica apenas à assinatura Redis. Se houver mais de um processo HTTP no futuro, cada processo manterá sua própria assinatura compartilhada e distribuirá eventos apenas às conexões que hospeda. Não há requisito de escala horizontal para a primeira versão.
+
+Esta decisão não define ainda o contrato final dos eventos, o nome/canal, a estrutura interna do distribuidor, a política de reconexão, nem o tratamento de falhas e duplicidades. Também não autoriza ampliar o timeout global de 15 segundos do BFF. A adaptação específica do BFF para SSE e os mecanismos de cancelamento/desconexão permanecem pendentes de detalhamento.
 
 ## 17. Estratégia de IA e conhecimento — alternativas
 
