@@ -320,6 +320,21 @@ test.describe('autenticação web', () => {
     page,
   }) => {
     await page.goto('/');
+    type FocusIndicator = {
+      background: string;
+      color: string;
+      style: string;
+      width: number;
+    };
+
+    function assertFocusIndicator(
+      indicator: FocusIndicator | null,
+    ): asserts indicator is FocusIndicator {
+      expect(indicator).not.toBeNull();
+      if (!indicator) {
+        throw new Error('Expected an active element with a focus indicator');
+      }
+    }
 
     const proofText = await page
       .locator('.public-proof-strip span')
@@ -345,8 +360,9 @@ test.describe('autenticação web', () => {
     const focusedIndicator = async () =>
       page.evaluate(() => {
         const element = document.activeElement;
+        if (!element) return null;
         const style = getComputedStyle(element);
-        let parent = element.parentElement;
+        let parent = (element).parentElement;
         let background = getComputedStyle(document.body).backgroundColor;
         while (parent) {
           const candidate = getComputedStyle(parent).backgroundColor;
@@ -368,6 +384,7 @@ test.describe('autenticação web', () => {
     await expect(page.locator('.skip-link')).toBeFocused();
     await page.keyboard.press('Tab');
     const brandFocus = await focusedIndicator();
+    assertFocusIndicator(brandFocus);
     expect(brandFocus.style).toBe('solid');
     expect(brandFocus.width).toBeGreaterThanOrEqual(2);
     expect(
@@ -387,6 +404,7 @@ test.describe('autenticação web', () => {
     expect(ctaFocused).toBe(true);
 
     const ctaFocus = await focusedIndicator();
+    assertFocusIndicator(ctaFocus);
     expect(ctaFocus.width).toBeGreaterThanOrEqual(2);
     expect(
       contrastRatio(ctaFocus.color, ctaFocus.background),
