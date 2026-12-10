@@ -23,7 +23,10 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [ ] Definir contratos HTTP, DTOs, schemas, erros, autorização e idempotência.
 - [ ] Definir modelo físico, relações, constraints, índices e concorrência.
 - [ ] Detalhar tecnicamente retenção, expiração, exclusão e minimização de dados (decisão funcional parcial aprovada: histórico, mensagens e rascunho existem somente enquanto a conversa estiver ativa; remover ao abandonar, expirar após 24 horas ou concluir a publicação; solicitação publicada permanece no domínio de solicitações).
-- [ ] Comparar inferência síncrona, streaming e assíncrona considerando o timeout do BFF.
+- [x] Definir a direção de processamento assíncrono das mensagens, desacoplando a requisição HTTP da duração da inferência.
+- [ ] Definir contrato de acompanhamento do processamento (polling, Server-Sent Events ou alternativa compatível com o BFF).
+- [ ] Definir estados, concorrência, retry/backoff, falha definitiva, cancelamento e idempotência do processamento assíncrono.
+- [ ] Avaliar isolamento e operação de filas/workers para IA, sem presumir reutilização direta da fila atual.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
 - [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
