@@ -24,7 +24,10 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [ ] Definir modelo físico, relações, constraints, índices e concorrência.
 - [ ] Detalhar tecnicamente retenção, expiração, exclusão e minimização de dados (decisão funcional parcial aprovada: histórico, mensagens e rascunho existem somente enquanto a conversa estiver ativa; remover ao abandonar, expirar após 24 horas ou concluir a publicação; solicitação publicada permanece no domínio de solicitações).
 - [x] Definir a direção de processamento assíncrono das mensagens, desacoplando a requisição HTTP da duração da inferência.
-- [ ] Definir contrato de acompanhamento do processamento (polling, Server-Sent Events ou alternativa compatível com o BFF).
+- [x] Definir SSE como canal preferencial de notificação de mudanças de estado, mantendo polling como fallback; mensagens continuam sendo enviadas por HTTP convencional.
+- [ ] Definir contrato/eventos SSE, autenticação, autorização por proprietário, reconexão, retomada e recuperação por estado persistido.
+- [ ] Adaptar especificamente o BFF para SSE sem ampliar o timeout global de 15 segundos; validar streaming, cancelamento e desconexão.
+- [ ] Definir o mecanismo de notificação entre worker e conexões SSE, mantendo PostgreSQL como fonte de verdade.
 - [ ] Definir estados, concorrência, retry/backoff, falha definitiva, cancelamento e idempotência do processamento assíncrono.
 - [ ] Avaliar isolamento e operação de filas/workers para IA, sem presumir reutilização direta da fila atual.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
