@@ -358,7 +358,15 @@ O BFF mantém seu timeout padrão de 15 segundos; não há motivo, nesta direç�
 
 Permanecem pendentes:
 - Contrato HTTP para envio da mensagem e retorno de estado/identificador.
-- Mecanismo de atualização da interface: polling, Server-Sent Events ou outra alternativa compatível com o BFF atual.
+- **Server-Sent Events (SSE) é a direção preferencial aprovada para notificar a interface** sobre mudanças de estado do processamento assíncrono. O cliente continuará enviando mensagens por requisições HTTP convencionais; o canal SSE será usado no sentido servidor → navegador para informar eventos como processamento concluído ou falha.
+- O SSE não será usado inicialmente para transmitir tokens da inferência. A interface receberá eventos de estado e buscará/atualizará os dados persistidos da conversa conforme o contrato definido.
+- O polling permanece como alternativa de fallback caso a conexão SSE não possa ser estabelecida ou seja interrompida.
+- A implementação exige uma rota SSE autenticada e limitada ao proprietário da conversa, além de reconexão, encerramento de conexão, identificação/ordenação de eventos e recuperação após recarregar a página.
+- **Limitação identificada no BFF atual:** apps/web/src/lib/api-proxy.ts aplica AbortSignal.timeout(15_000) a todas as chamadas upstream. Uma conexão SSE de longa duração seria encerrada por esse timeout. Será necessário desenhar uma exceção específica e segura para a rota SSE, sem ampliar o timeout global, além de verificar propagação de cancelamento/desconexão e encaminhamento de headers/event stream.
+- O BFF atualmente encaminha upstream.body em uma nova Response, mas não possui tratamento explícito de SSE. A compatibilidade real de streaming, buffering e encerramento deverá ser validada antes da implementação.
+- O worker deverá persistir o estado/resultado antes de emitir a notificação. O mecanismo de comunicação entre worker e conexão SSE (por exemplo, consulta controlada ao estado persistido ou mecanismo de publicação) permanece pendente; não presumir que BullMQ, por si só, fornece o canal de eventos adequado.
+- Polling, reconexão e recuperação deverão garantir que a interface não dependa de um evento transitório como única fonte de verdade: PostgreSQL continuará sendo a fonte de verdade do estado.
+
 - Estados e transições de mensagem/conversa, incluindo falha recuperável e definitiva.
 - Política de retry, backoff, limite de tentativas, dead-letter/reprocessamento e prevenção de duplicidade.
 - Comportamento quando o cliente envia outra mensagem enquanto uma inferência anterior está em andamento.
