@@ -362,7 +362,7 @@ test.describe('autenticação web', () => {
         const element = document.activeElement;
         if (!element) return null;
         const style = getComputedStyle(element);
-        let parent = (element).parentElement;
+        let parent = element.parentElement;
         let background = getComputedStyle(document.body).backgroundColor;
         while (parent) {
           const candidate = getComputedStyle(parent).backgroundColor;
