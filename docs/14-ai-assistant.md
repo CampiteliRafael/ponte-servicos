@@ -337,17 +337,35 @@ Os caminhos abaixo são candidatos para discussão e não representam endpoints 
 
 O contrato final deverá especificar DTOs, schemas, limites, respostas, códigos de erro, paginação se necessária, concorrência e idempotência. A listagem e a retomada de conversas dependem da decisão sobre persistência e experiência de continuidade.
 
-### 14.1. Decisão pendente: duração da inferência
+### 14.1. Direção aprovada: processamento assíncrono
 
-O BFF possui timeout padrão de 15 segundos. Modelos locais podem ultrapassar esse limite dependendo do hardware, tamanho do contexto e modelo selecionado.
+Foi aprovada a direção de processar as mensagens de forma assíncrona. A requisição HTTP deverá validar e persistir a entrada, solicitar o processamento e retornar rapidamente um identificador/estado que permita à interface acompanhar o resultado, sem manter a conexão original aberta durante toda a inferência.
 
-Alternativas a avaliar:
+O fluxo conceitual é:
 
-- **Síncrona:** a requisição aguarda a inferência; mais simples, mas precisa demonstrar que o tempo cabe no limite do BFF ou requer decisão específica de timeout.
-- **Streaming:** entrega tokens progressivamente; melhora a percepção de resposta, mas exige suporte explícito no BFF, cancelamento, persistência e tratamento de desconexão.
-- **Assíncrona:** persiste a mensagem, agenda o processamento e retorna estado pendente; aproveita BullMQ, mas exige estados de processamento, worker, polling/eventos, retries e idempotência.
+1. O NestJS valida sessão, autorização, CSRF, propriedade e estado da conversa, além do conteúdo recebido.
+2. A mensagem do cliente é persistida com estado de processamento.
+3. O backend agenda o trabalho de inferência e retorna a confirmação de recebimento com o identificador necessário para acompanhar a operação.
+4. Um worker executa a inferência por meio do adaptador do Ollama.
+5. A resposta e a atualização estruturada candidata do rascunho são validadas e persistidas.
+6. A interface consulta ou recebe a atualização do estado e apresenta a resposta quando estiver disponível.
 
-Não alterar o timeout global de 15 segundos por conveniência. A alternativa deverá ser escolhida após uma prova de desempenho com o modelo candidato e comparação de complexidade.
+Uma inferência que termine rapidamente poderá ser apresentada à interface na primeira consulta de estado após o recebimento; o contrato não deverá pressupor que a resposta estará pronta no momento do retorno inicial.
+
+O processamento assíncrono não elimina erros da API nem falhas do provedor. Ele separa a aceitação da mensagem da conclusão da inferência. Ainda será necessário tratar falha ao persistir/agendar, indisponibilidade do Ollama, timeout do worker, resposta inválida, retries, falha definitiva, cancelamento, concorrência e idempotência. Uma falha de inferência não poderá perder a mensagem do cliente nem publicar uma solicitação.
+
+O BFF mantém seu timeout padrão de 15 segundos; não há motivo, nesta direção, para ampliá-lo globalmente. A adoção de BullMQ deverá respeitar o ADR-0009 e a arquitetura atual: embora Redis/BullMQ já existam, a fila atual não deve ser reutilizada automaticamente. Isolamento, concorrência, política de retry, limites e operação do processamento de IA precisam ser avaliados.
+
+Permanecem pendentes:
+- Contrato HTTP para envio da mensagem e retorno de estado/identificador.
+- Mecanismo de atualização da interface: polling, Server-Sent Events ou outra alternativa compatível com o BFF atual.
+- Estados e transições de mensagem/conversa, incluindo falha recuperável e definitiva.
+- Política de retry, backoff, limite de tentativas, dead-letter/reprocessamento e prevenção de duplicidade.
+- Comportamento quando o cliente envia outra mensagem enquanto uma inferência anterior está em andamento.
+- Cancelamento, desconexão e recuperação após recarregar a página.
+- Estratégia de isolamento e capacidade da fila/worker, considerando que o Ollama executará localmente no hardware disponível.
+
+Streaming de tokens deixa de ser a estratégia inicial de transporte da inferência. Poderá ser reavaliado posteriormente como melhoria de experiência, sem alterar a decisão de manter o processamento desacoplado da requisição original.
 
 ## 15. Modelo de dados — proposta conceitual
 
