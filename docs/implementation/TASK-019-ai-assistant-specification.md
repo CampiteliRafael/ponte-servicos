@@ -27,7 +27,8 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir SSE como canal preferencial de notificação de mudanças de estado, mantendo polling como fallback; mensagens continuam sendo enviadas por HTTP convencional.
 - [ ] Definir contrato/eventos SSE, autenticação, autorização por proprietário, reconexão, retomada e recuperação por estado persistido.
 - [ ] Adaptar especificamente o BFF para SSE sem ampliar o timeout global de 15 segundos; validar streaming, cancelamento e desconexão.
-- [ ] Definir o mecanismo de notificação entre worker e conexões SSE, mantendo PostgreSQL como fonte de verdade.
+- [x] Definir Redis Pub/Sub como direção para notificação entre worker e servidor SSE, mantendo PostgreSQL como fonte de verdade e sem requisito inicial de escala horizontal.
+- [ ] Detalhar contrato e payload dos eventos, canal/assinatura, autorização por proprietário, reconexão, recuperação de estado e comportamento diante de notificações perdidas ou duplicadas.
 - [ ] Definir estados, concorrência, retry/backoff, falha definitiva, cancelamento e idempotência do processamento assíncrono.
 - [ ] Avaliar isolamento e operação de filas/workers para IA, sem presumir reutilização direta da fila atual.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
