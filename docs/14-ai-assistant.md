@@ -473,8 +473,9 @@ Foi aprovada a utilização de **Redis Pub/Sub** como mecanismo de notificação
 
 Fluxo proposto:
 
-1. A API valida e persiste a mensagem do cliente e agenda o trabalho no BullMQ.
-2. O worker executa a inferência e persiste a resposta e o estado atualizado no PostgreSQL.
+1. A API valida a mensagem e, em uma única transação PostgreSQL, persiste a mensagem do cliente e o evento Outbox correspondente.
+2. O Outbox Dispatcher publica um job na fila BullMQ apropriada e registra o despacho confirmado.
+3. O AI Worker executa a inferência e persiste a resposta e o estado atualizado no PostgreSQL.
 3. Somente após a persistência bem-sucedida, o worker publica um evento mínimo no canal Pub/Sub.
 4. O servidor HTTP recebe o evento e notifica, por SSE, as conexões autorizadas relacionadas à conversa.
 5. O navegador consulta a API para obter o conteúdo e o estado persistidos; o evento não precisa transportar o texto da conversa ou a resposta do modelo.
