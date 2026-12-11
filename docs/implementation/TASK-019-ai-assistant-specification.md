@@ -31,7 +31,9 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir uma assinatura Redis compartilhada por processo HTTP NestJS e distribuição interna em memória por `conversationId`, mantendo conexões SSE individuais e encaminhamento apenas às conexões autorizadas locais.
 - [ ] Detalhar contrato e payload dos eventos, canal/nome da assinatura, estrutura do distribuidor, autorização por proprietário, reconexão, recuperação de estado e comportamento diante de notificações perdidas ou duplicadas.
 - [ ] Definir estados, concorrência, retry/backoff, falha definitiva, cancelamento e idempotência do processamento assíncrono.
-- [ ] Avaliar isolamento e operação de filas/workers para IA, sem presumir reutilização direta da fila atual.
+- [x] Aprovar Transactional Outbox como mecanismo durável para registrar a intenção de processamento na mesma transação PostgreSQL da mensagem.
+- [x] Definir a topologia B1: Outbox Dispatcher e AI Worker como componentes independentes no processo worker separado já existente; manter o worker de retenção e isolar a fila de IA.
+- [ ] Detalhar modelo físico, claim/concorrência, retries, jobId estável, idempotência, ordenação por conversa, expiração e recuperação do Outbox.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
 - [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
