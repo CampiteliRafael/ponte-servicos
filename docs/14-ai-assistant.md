@@ -518,6 +518,46 @@ Permanecem pendentes de definição:
 
 Esta aprovação define a direção arquitetural e a topologia B1, mas **não autoriza implementação**, criação de tabelas/migrations, dependências, filas ou alteração de código. Esses itens dependem da conclusão da especificação técnica e de aprovação explícita da etapa de implementação.
 
+### 16.3. Responsabilidade e coordenação do Outbox Dispatcher — direção aprovada
+
+O **Outbox Dispatcher** é o componente responsável por transportar a intenção de processamento persistida no PostgreSQL até a fila BullMQ apropriada. Ele não executa a inferência, não acessa o Ollama para produzir respostas e não substitui o AI Worker. Sua responsabilidade é identificar eventos elegíveis, reservá-los, publicar os jobs e registrar o resultado do despacho.
+
+A separação de responsabilidades é:
+- **Outbox:** registro durável da intenção de processamento.
+- **Outbox Dispatcher:** seleção, reserva e publicação dos eventos na fila.
+- **BullMQ/Redis:** mecanismo de entrega e coordenação dos jobs.
+- **AI Worker:** consumo dos jobs, recuperação dos dados persistidos, inferência e persistência do resultado.
+
+O Dispatcher e o AI Worker serão componentes logicamente independentes dentro do processo worker existente, conforme a topologia B1. Compartilhar o processo operacional não implica compartilhar responsabilidades, ciclo de vida interno ou fila.
+
+**Direção aprovada para seleção e reserva:** combinar os mecanismos abaixo:
+1. Utilizar `SELECT ... FOR UPDATE SKIP LOCKED` para que transações concorrentes selecionem registros disponíveis sem aguardar por linhas já bloqueadas por outra transação.
+2. Na mesma transação curta, atualizar os eventos selecionados para um estado de reserva, conceitualmente `PROCESSING`, e registrar os metadados necessários à reserva.
+3. Confirmar a transação antes de realizar a chamada de rede ao BullMQ. O bloqueio de linha é temporário e termina com a transação; a atualização de estado mantém a reserva registrada depois do commit.
+4. Publicar os jobs no BullMQ fora da transação PostgreSQL.
+5. Após a confirmação de aceitação pelo BullMQ, registrar o despacho como publicado, desde que a reserva ainda pertença ao Dispatcher que está concluindo a operação.
+
+Os mecanismos têm funções diferentes e complementares: `SKIP LOCKED` coordena a seleção concorrente; o claim persistente registra a reserva após o fim da transação; a lease permite identificar e recuperar reservas abandonadas. O bloqueio transacional, isoladamente, não reserva o evento depois do commit.
+
+**Recuperação por lease — direção aprovada:** a reserva deverá ter prazo de validade para que eventos não permaneçam indefinidamente em processamento caso o processo Dispatcher seja interrompido. Após a expiração, um novo ciclo poderá recuperar o evento e realizar uma nova reserva, observando os controles de concorrência e idempotência. Duração, renovação, critérios de recuperação e limites de tentativas ainda não foram definidos.
+
+**Proteção contra reservas antigas — em estudo:** um identificador de reserva (*claim token*) é uma alternativa para garantir que somente o Dispatcher que possui a reserva vigente possa concluir ou alterar o evento. O token deverá mudar a cada nova reserva; atualizações condicionais ao token atual impediriam que um processo antigo, retomado após a expiração, sobrescrevesse o trabalho de quem assumiu o evento. A adoção e os detalhes desse mecanismo ainda precisam ser avaliados antes de serem registrados como decisão.
+
+A publicação no BullMQ continuará sujeita à possibilidade de repetição: o Redis pode aceitar um job e o processo falhar antes de registrar `PUBLISHED` no PostgreSQL. Portanto, a identidade estável do job e a idempotência do AI Worker permanecem necessárias; claim/lease não fornecem entrega exactly-once.
+
+**Fronteira de autenticação:** a API HTTP valida a sessão stateful, a autorização e a propriedade da conversa antes de persistir a mensagem e o evento Outbox. O Dispatcher e o AI Worker atuam sobre identificadores internos e dados persistidos; não devem transportar cookies, identificadores de sessão ou tokens CSRF do cliente nos jobs, nem reautenticar o usuário como se fossem requisições HTTP. A autorização de acesso do cliente continua sendo aplicada nas operações HTTP e SSE, enquanto os componentes assíncronos devem respeitar os vínculos de propriedade já persistidos e os limites do caso de uso.
+
+Permanecem pendentes:
+- Modelo físico do Outbox e dos metadados de reserva.
+- Estados finais e transições permitidas para eventos.
+- Duração e eventual renovação da lease, e política para recuperar reservas expiradas.
+- Adoção final do claim token ou mecanismo equivalente de fencing/controle de propriedade.
+- Tamanho do lote, frequência de execução e estratégia de polling.
+- Retry/backoff, limite de tentativas, falha definitiva e recuperação após indisponibilidade do Redis.
+- Identidade estável do job e idempotência no AI Worker.
+- Ordenação de mensagens por conversa e tratamento de conversa expirada/encerrada.
+- Encerramento gracioso e observabilidade do Dispatcher.
+
 ## 17. Estratégia de IA e conhecimento — alternativas
 
 ### 17.1. Inferência
