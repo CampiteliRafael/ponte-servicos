@@ -487,6 +487,36 @@ A autorização deve ser aplicada no servidor SSE, verificando o proprietário d
 
 Esta decisão não define ainda o contrato final dos eventos, o nome/canal, a estrutura interna do distribuidor, a política de reconexão, nem o tratamento de falhas e duplicidades. Também não autoriza ampliar o timeout global de 15 segundos do BFF. A adaptação específica do BFF para SSE e os mecanismos de cancelamento/desconexão permanecem pendentes de detalhamento.
 
+## 16.2. Transactional Outbox e topologia do processamento — direção aprovada
+
+Foi aprovada a adoção do padrão **Transactional Outbox** para tornar durável a intenção de processar uma mensagem. A gravação da mensagem do cliente e do evento correspondente no Outbox deverá ocorrer na mesma transação PostgreSQL. Assim, não haverá uma janela em que a mensagem esteja persistida sem que exista também um registro durável indicando que seu processamento precisa ser agendado.
+
+O Outbox será a fonte durável da intenção de despacho; o BullMQ continuará sendo o mecanismo de entrega e execução assíncrona. O fluxo conceitual aprovado é:
+
+1. A API valida a identidade, autorização e conteúdo da mensagem.
+2. Na mesma transação PostgreSQL, persiste a mensagem e um evento Outbox que referencia os identificadores necessários para localizar a mensagem/conversa. O evento não deverá duplicar o texto integral da mensagem sem necessidade.
+3. Um componente **Outbox Dispatcher** lê eventos pendentes e os publica na fila BullMQ apropriada.
+4. Após confirmar a aceitação do job pelo BullMQ, o despachante registra o evento como publicado no Outbox.
+5. Um componente **AI Worker** consome o job, recupera os dados persistidos e executa a inferência pelo adaptador do Ollama.
+6. O AI Worker persiste a resposta e o estado atualizado no PostgreSQL; somente depois publica a notificação Redis Pub/Sub para o servidor SSE.
+
+**Topologia de execução aprovada — B1:** o Outbox Dispatcher e o AI Worker serão componentes logicamente independentes executados dentro do processo worker separado da API que já existe em `apps/api/src/worker/main.ts`. O worker atual continuará responsável pelas tarefas de retenção e ciclo de vida. A decisão aproveita o serviço `worker` já existente no Docker Compose e evita introduzir um terceiro processo operacional nesta etapa.
+
+Compartilhar o processo não significa compartilhar responsabilidades ou necessariamente a mesma fila. Cada componente deverá manter seu próprio ciclo de inicialização, tratamento de falhas e encerramento, e a fila de IA deverá ser isolada da fila atual de retenção. A definição de nomes, contratos e configuração das filas permanece parte do detalhamento técnico.
+
+O Outbox reduz a janela de inconsistência entre persistência e agendamento, mas **não oferece entrega exactly-once**. Se o BullMQ aceitar um job e o processo cair antes de marcar o evento como publicado, o mesmo evento poderá ser despachado novamente. O desenho deverá, portanto, usar identidade estável do evento/job e idempotência no processamento, evitando respostas duplicadas ou atualizações incorretas do rascunho.
+
+Permanecem pendentes de definição:
+- Modelo físico do Outbox, tipos de evento, payload mínimo, índices e política de limpeza.
+- Estratégia de leitura/claim dos eventos, concorrência e prevenção de disputa entre despachantes.
+- Política de retry/backoff, limite de tentativas, falha definitiva e recuperação após indisponibilidade do Redis.
+- Identidade estável do job e garantias de idempotência no AI Worker.
+- Ordenação de mensagens por conversa e comportamento quando uma conversa expirar ou for encerrada antes da execução.
+- Frequência/estratégia de execução do despachante e encerramento gracioso.
+- Isolamento operacional, limites de concorrência e observabilidade dos componentes.
+
+Esta aprovação define a direção arquitetural e a topologia B1, mas **não autoriza implementação**, criação de tabelas/migrations, dependências, filas ou alteração de código. Esses itens dependem da conclusão da especificação técnica e de aprovação explícita da etapa de implementação.
+
 ## 17. Estratégia de IA e conhecimento — alternativas
 
 ### 17.1. Inferência
