@@ -82,3 +82,12 @@ Arquivos principais já auditados:
 - Especificação em evolução: `docs/14-ai-assistant.md`.
 - A auditoria remota não equivale a execução de testes ou validação runtime.
 - Não foram instaladas dependências, criadas migrations ou alterados arquivos de aplicação.
+
+
+### Atualização da definição — Outbox Dispatcher
+
+A direção de seleção e reserva foi aprovada para combinar `FOR UPDATE SKIP LOCKED`, claim persistente e lease. O Dispatcher foi delimitado como o componente que seleciona/reserva eventos Outbox e publica jobs no BullMQ; o AI Worker permanece responsável pelo consumo e pela inferência. A seleção e a atualização do claim devem ocorrer em transação curta, com publicação no BullMQ fora da transação PostgreSQL.
+
+A lease deverá permitir recuperação de reservas abandonadas. O uso de claim token (ou mecanismo equivalente para impedir que uma reserva antiga conclua o evento após uma nova reivindicação) permanece em estudo, assim como modelo físico, duração/renovação da lease, polling, lotes, retries, jobId estável, idempotência e ordenação. A especificação detalhada está em `docs/14-ai-assistant.md`, seção 16.3.
+
+A autenticação stateful permanece na fronteira HTTP: a API valida sessão, autorização e propriedade antes de registrar a mensagem e o evento Outbox. Cookies de sessão e tokens CSRF não devem ser transportados nos jobs assíncronos.
