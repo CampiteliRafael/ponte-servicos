@@ -40,6 +40,7 @@ A especificação consolidada está em [`docs/14-ai-assistant.md`](../14-ai-assi
 - [x] Revisar duplicidades e consolidar as decisões antes dispersas em listas de pendências.
 - [x] Registrar ADR relevante e atualizar os documentos relacionados.
 - [x] Verificar consistência cruzada entre especificação, Feature, Task e índice de ADRs.
+- [x] Decompor a implementação em Tasks específicas, com dependências, limites, critérios de conclusão e testes.
 
 ## Implementação
 
@@ -81,7 +82,11 @@ Estes itens não impedem a conclusão desta Task documental; são validações o
 2. Inspecionar a fronteira transacional atual de `ServiceRequestService.create` e implementar publicação idempotente/atômica sem duplicar regras.
 3. Validar streaming SSE, cancelamento e ausência de buffering no runtime real do BFF.
 4. Executar os testes definidos na seção 19 da especificação.
-5. Decompor a implementação em Tasks específicas após revisão da especificação consolidada.
+5. Revisar a decomposição TASK-020 a TASK-028 antes do início do código.
+
+## Decomposição subsequente
+
+A implementação foi decomposta em TASK-020 a TASK-028, registradas na FEAT-010 e indexadas em `docs/implementation/README.md`. A TASK-019 permanece exclusivamente documental e DONE; as Tasks de implementação permanecem PLANNED até serem iniciadas.
 
 ## Evidências
 
