@@ -73,7 +73,7 @@ Arquivos principais já auditados:
 | Conferir contrato real de criação e validações | Inspeção de código | Aprovado por inspeção | `service-request.service.ts`, `service-request.controller.ts` |
 | Conferir allowlist e timeout do BFF | Inspeção de código | Aprovado por inspeção | `api-proxy.ts` |
 | Conferir estado do schema e dependências atuais | Inspeção de código/configuração | Aprovado por inspeção | `schema.prisma`, `apps/api/package.json`, `apps/web/package.json` |
-| Validar consistência da especificação entre documentos | Revisão documental | Pendente | Revisão após atualização documental |
+| Validar consistência da especificação entre documentos | Revisão documental | Aprovado por revisão documental | Revisão cruzada de docs/14-ai-assistant.md, TASK-019 e FEAT-010 após atualização das decisões de Outbox |
 
 ## Qualidade e documentação
 
@@ -121,4 +121,4 @@ Foram aprovadas as responsabilidades dos eventos do `pg.Client`: o listener `err
 
 Também foi aprovado o coalescing de notificações por meio de um indicador interno de trabalho pendente, evitando execuções paralelas por aviso sem perder a necessidade de uma nova varredura quando notificações chegam durante o processamento. O Dispatcher executará varreduras na inicialização e após reconexão; nesta última, a confirmação do `LISTEN` deverá ocorrer antes da consulta de recuperação. A Outbox PostgreSQL permanece a fonte durável da intenção de processamento.
 
-A matriz completa de erros, condições e limites de retry transitório e a política definitiva de descarte/fencing das conexões e claims antigos continuam pendentes. O shutdown gracioso e a observabilidade do Dispatcher foram definidos na seção 16.6 de `docs/14-ai-assistant.md`.
+A matriz completa de erros do listener PostgreSQL e a política física de descarte/encerramento das conexões antigas continuam pendentes. O retry de publicação BullMQ e o fencing dos claims estão definidos na seção 16.3; shutdown e observabilidade do Dispatcher estão definidos na seção 16.6 de `docs/14-ai-assistant.md`.
