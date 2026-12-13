@@ -582,6 +582,27 @@ A conexão dedicada deverá ter tratamento explícito de erro, encerramento e re
 Essa decisão elimina o polling periódico do **Outbox Dispatcher**. Ela não altera o polling de fallback mencionado na estratégia de SSE da interface, que é um mecanismo separado para o navegador recuperar o estado da conversa quando o canal SSE não estiver disponível.
 
 
+### 16.5. Ciclo de vida e coordenação de reconexões do listener — direção aprovada
+
+Foi aprovada a combinação de uma **máquina de estados** com o padrão **single-flight** para controlar a conexão PostgreSQL dedicada do Outbox Dispatcher e impedir tentativas concorrentes de reconexão.
+
+A máquina de estados deverá representar, conceitualmente, os seguintes estados:
+
+- `STOPPED`: listener ainda não iniciado ou já encerrado.
+- `CONNECTING`: estabelecimento inicial da conexão e inscrição no canal.
+- `CONNECTED`: conexão ativa e inscrição `LISTEN` confirmada pelo PostgreSQL.
+- `RECONNECTING`: recuperação após perda ou falha da conexão ativa.
+- `STOPPING`: encerramento em andamento; novas tentativas de conexão não devem ser iniciadas.
+
+O estado `CONNECTED` não poderá ser definido apenas porque o socket foi aberto: será necessário aguardar a confirmação do comando `LISTEN`. No fluxo de reconexão, a varredura de recuperação ocorrerá somente depois dessa confirmação, conforme a seção 16.4.
+
+O mecanismo **single-flight** deverá garantir que vários sinais de falha recebidos próximos no tempo compartilhem a mesma operação assíncrona de reconexão. A primeira chamada inicia a operação e armazena sua Promise; chamadas subsequentes reutilizam essa mesma Promise, em vez de criarem novas conexões. Quando a tentativa terminar, a referência à operação em andamento será liberada para permitir uma tentativa futura, se necessária.
+
+A coordenação deverá também respeitar o encerramento: quando o Dispatcher entrar em `STOPPING`, falhas tardias da conexão não poderão iniciar novas reconexões. A implementação deverá proteger a conexão atual contra callbacks atrasados de uma conexão anterior e garantir que apenas a conexão vigente possa alterar o estado do listener.
+
+Esta decisão define o comportamento de coordenação, não o código ou a implementação final da máquina de estados. Permanecem pendentes a política de backoff/jitter, limites e condições de retry, tratamento de falhas permanentes, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
+
+
 ## 17. Estratégia de IA e conhecimento — alternativas
 
 ### 17.1. Inferência
