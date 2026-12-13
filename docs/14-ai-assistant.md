@@ -318,9 +318,11 @@ Os caminhos abaixo representam o contrato aprovado para implementação futura; 
 | GET | `/api/v1/assistant/conversations` | Listar até 20 conversas ativas próprias | CLIENT + sessão |
 | GET | `/api/v1/assistant/conversations/:conversationId` | Consultar conversa, mensagens e estado do rascunho | Proprietário + sessão |
 | POST | `/api/v1/assistant/conversations/:conversationId/messages` | Enviar mensagem e iniciar turno do assistente | Proprietário + sessão + CSRF |
+| POST | `/api/v1/assistant/conversations/:conversationId/messages/:messageId/retry` | Reprocessar mensagem em `FAILED`, com nova geração idempotente | Proprietário + sessão + CSRF |
 | PATCH | `/api/v1/assistant/conversations/:conversationId/draft` | Corrigir campos estruturados manualmente | Proprietário + sessão + CSRF |
 | POST | `/api/v1/assistant/conversations/:conversationId/confirm` | Confirmar versão do rascunho e publicar | Proprietário + sessão + CSRF |
 | POST | `/api/v1/assistant/conversations/:conversationId/abandon` | Abandonar conversa | Proprietário + sessão + CSRF |
+| GET | `/api/v1/assistant/conversations/:conversationId/events` | Receber eventos de estado por SSE | Proprietário + sessão |
 
 Os contratos detalhados, schemas de validação, limites, códigos de erro, concorrência e idempotência estão consolidados na seção 21.1. Os caminhos desta tabela são planejados e só existirão após implementação.
 
