@@ -1,6 +1,6 @@
 # Assistente conversacional para criação de solicitações
 
- > **Status:** definição funcional e arquitetural consolidada — implementação ainda não autorizada.  
+**Status:** definição funcional e arquitetural consolidada — implementação ainda não autorizada.  
 > **Escopo:** definição funcional e arquitetural inicial da experiência conversacional integrada ao Ponte.  
 > **Princípio:** esta documentação deve evoluir a partir dos módulos, contratos, regras e decisões já existentes; não define uma aplicação paralela.
 
@@ -147,7 +147,7 @@ O desenho deverá contemplar, no mínimo:
 
 Os controles específicos e seus testes deverão ser detalhados na definição técnica.
 
-## 8. Direção aprovada e tecnologias candidatas
+## 8. Direção aprovada e tecnologias
 
 Foi aprovada a direção inicial de executar um modelo de linguagem localmente por meio do **Ollama**, priorizando um modelo gratuito e sem dependência inicial de uma API hospedada paga. Essa decisão define a modalidade de execução, mas não seleciona ainda um modelo específico nem autoriza instalação ou alteração de infraestrutura.
 
@@ -155,21 +155,9 @@ A preferência de ambiente aprovada é executar o Ollama em **container Docker**
 
 A configuração inicial deverá considerar processamento por CPU. Não se deve presumir que a GPU AMD integrada estará disponível para aceleração dentro do Docker Desktop/WSL2; essa possibilidade deverá ser verificada separadamente, sem bloquear a avaliação inicial em CPU.
 
-Permanecem candidatas para investigação, sem aprovação de adoção:
+Decisões consolidadas: Ollama local; Qwen3 4B como baseline de avaliação, sujeito aos gates definidos na seção 19; integração HTTP direta por adaptador interno; sem LangChain, LangGraph, embeddings, RAG, pgvector ou LangSmith na primeira versão. A validação de saída deverá utilizar o mecanismo de schema já adotado no projeto, após confirmar a compatibilidade no módulo. Docker é preferencial, mas a execução nativa permanece alternativa se os testes justificarem.
 
-- Qwen 3 4B como um dos modelos locais a avaliar; sua licença e adequação ao uso pretendido precisam ser verificadas.
-- LangChain.js para integração com modelos e ferramentas.
-- LangGraph.js para orquestração de fluxos com estado e pontos de aprovação.
-- Embeddings e RAG para consultar conhecimento confiável do Ponte, caso a análise demonstre necessidade.
-- PostgreSQL com pgvector, caso busca semântica seja necessária e a extensão seja compatível com a infraestrutura atual.
-- Zod ou mecanismo de validação já adotado no projeto para validar dados estruturados.
-- LangSmith ou alternativa local para rastreamento e avaliação, após análise de privacidade.
-
-A seleção do modelo deverá considerar licença e condições de uso, gratuidade, compatibilidade com Ollama, desempenho no hardware disponível, consumo de memória, latência, qualidade em português, capacidade de produzir saídas estruturadas e segurança. O custo operacional da máquina local também deverá ser considerado. A arquitetura deverá manter o domínio independente do modelo e do provedor.
-
-Não instalar dependências, habilitar extensões, alterar imagens Docker ou modificar a infraestrutura antes da aprovação da definição técnica.
-
-## 9. Etapas de definição
+## 9. Etapas de definição realizadas
 
 1. **Auditoria do fluxo atual:** confirmar controller, DTOs, service, persistência, validações, BFF/allowlist, autenticação e testes.
 2. **Contrato funcional:** definir operações de conversa, mensagens, rascunho, revisão e confirmação.
@@ -180,9 +168,9 @@ Não instalar dependências, habilitar extensões, alterar imagens Docker ou mod
 7. **Documentação e aprovação:** atualizar arquitetura, API, dados, navegação e ADRs pertinentes. Apresentar a proposta consolidada para aprovação.
 8. **Implementação:** somente após aprovação explícita da solução e do escopo.
 
-## 10. Critérios para considerar a definição concluída
+## 10. Resultado e limites da fase de definição
 
-A fase de definição só estará pronta quando houver:
+A fase de definição foi concluída documentalmente com os seguintes resultados:
 
 - Fluxo conversacional e limites de atuação descritos.
 - Contratos de API e integração com o BFF definidos.
@@ -274,9 +262,9 @@ Não foi identificada evidência de extensão pgvector no schema/migrations cons
 7. Não há testes para saída estruturada de IA, prompt injection, isolamento de conversas ou publicação após confirmação.
 8. A documentação de navegação ainda não contempla a nova tela.
 
-## 12. Requisitos funcionais propostos
+## 12. Requisitos funcionais aprovados
 
-Os requisitos abaixo são propostas para discussão. Ainda não foram incorporados ao catálogo normativo de requisitos funcionais.
+Os requisitos abaixo estão aprovados para a FEAT-010. A incorporação ao catálogo normativo geral será feita na etapa documental de implementação, sem alterar o contrato de domínio existente.
 
 | ID provisório | Requisito |
 |---|---|
@@ -322,7 +310,7 @@ A confirmação não deve ser executada por tool call do modelo. É uma ação e
 
 ## 14. Contratos HTTP — direção consolidada
 
-Os caminhos abaixo são candidatos para discussão e não representam endpoints existentes.
+Os caminhos abaixo representam o contrato aprovado para implementação futura; não são endpoints existentes até que a implementação seja concluída.
 
 | Método | Caminho candidato | Finalidade | Acesso |
 |---|---|---|---|
@@ -503,19 +491,11 @@ O Outbox será a fonte durável da intenção de despacho; o BullMQ continuará 
 
 **Topologia de execução aprovada — B1:** o Outbox Dispatcher e o AI Worker serão componentes logicamente independentes executados dentro do processo worker separado da API que já existe em `apps/api/src/worker/main.ts`. O worker atual continuará responsável pelas tarefas de retenção e ciclo de vida. A decisão aproveita o serviço `worker` já existente no Docker Compose e evita introduzir um terceiro processo operacional nesta etapa.
 
-Compartilhar o processo não significa compartilhar responsabilidades ou necessariamente a mesma fila. Cada componente deverá manter seu próprio ciclo de inicialização, tratamento de falhas e encerramento, e a fila de IA deverá ser isolada da fila atual de retenção. A definição de nomes, contratos e configuração das filas permanece parte do detalhamento técnico.
+Compartilhar o processo não significa compartilhar responsabilidades ou necessariamente a mesma fila. Cada componente deverá manter seu próprio ciclo de inicialização, tratamento de falhas e encerramento, e a fila de IA deverá ser isolada da fila atual de retenção. Os nomes e parâmetros operacionais das filas estão definidos na seção 21.
 
 O Outbox reduz a janela de inconsistência entre persistência e agendamento, mas **não oferece entrega exactly-once**. Se o BullMQ aceitar um job e o processo cair antes de marcar o evento como publicado, o mesmo evento poderá ser despachado novamente. O desenho deverá, portanto, usar identidade estável do evento/job e idempotência no processamento, evitando respostas duplicadas ou atualizações incorretas do rascunho.
 
-Permanecem pendentes de definição:
-- Modelo físico do Outbox, tipos de evento, payload mínimo, índices, constraints e política de limpeza.
-- Estados finais e transições permitidas, incluindo os metadados físicos do claim e da lease.
-- Tamanho dos lotes e detalhes de serialização das varreduras, mantendo o coalescing já aprovado.
-- Limite global de ciclos de retry, dead-letter e recuperação/reprocessamento após indisponibilidade prolongada do Redis/BullMQ.
-- Detalhes físicos da idempotência no AI Worker, incluindo chave única, aquisição concorrente do processamento e persistência transacional do resultado.
-- Ordenação de mensagens por conversa e comportamento quando uma conversa expirar ou for encerrada antes da execução.
-- Política de retry da inferência no AI Worker, distinta do retry de publicação do Outbox Dispatcher.
-- Limites de concorrência, configuração da fila isolada de IA e integração operacional dos componentes.
+Os detalhes físicos e operacionais do Outbox estão fechados na seção 15.1 e 21.4: lote máximo 10; varredura única ativa; estados `PENDING`, `CLAIMED`, `PUBLISHED`, `FAILED`; até 3 ciclos com 5 tentativas por ciclo; idempotência por `outboxEventId`; ordenação de mensagens por conversa; descarte de jobs de conversas encerradas; retenção de registros terminais. A fila de IA é isolada e inicia com concorrência 1. O retry de inferência é independente e está definido na seção 21.3.
 
 A seleção/reserva com `SKIP LOCKED`, claim token e lease; retry de publicação; identidade estável do job; e direção de idempotência estão definidos na seção 16.3. O encerramento gracioso e a observabilidade do Dispatcher estão definidos na seção 16.6.
 
@@ -589,7 +569,7 @@ A direção de integração é:
 
 Registrar o `LISTEN` antes da varredura de recuperação evita uma janela de corrida: eventos anteriores à inscrição serão encontrados pela consulta; eventos confirmados depois da inscrição poderão também gerar notificações. Um mesmo evento poderá ser encontrado pela varredura e por uma notificação próxima no tempo, portanto os mecanismos de claim, lease e idempotência definidos na seção 16.3 continuam obrigatórios.
 
-A conexão dedicada deverá ter tratamento explícito de erro, encerramento e reconexão, com espera progressiva e limite para evitar tentativas agressivas. O backoff/jitter, a classificação de falhas, o coalescing, o shutdown e a observabilidade estão definidos nas seções 16.5 e 16.6. Permanecem pendentes a matriz completa de erros do listener e os detalhes físicos de descarte da conexão anterior.
+A conexão dedicada deverá ter tratamento explícito de erro, encerramento e reconexão. A matriz operacional conservadora e o descarte da conexão anterior estão definidos na seção 16.5; backoff, classificação, coalescing, shutdown e observabilidade estão definidos nas seções 16.5 e 16.6.
 
 Essa decisão elimina o polling periódico do **Outbox Dispatcher**. Ela não altera o polling de fallback mencionado na estratégia de SSE da interface, que é um mecanismo separado para o navegador recuperar o estado da conversa quando o canal SSE não estiver disponível.
 
@@ -887,67 +867,12 @@ Se o modelo não atingir os critérios, ajustar prompt/schema ou avaliar outro m
 
 ## 20. Encerramento das questões iniciais
 
-As questões inicialmente listadas nesta seção foram resolvidas pelas decisões das seções 6.3, 14, 15, 16 e 17–19:
+As questões inicialmente listadas foram resolvidas pelas decisões das seções 6.3, 14, 15, 16 e 17–19. Retomada, histórico, retenção, anexos, inferência, processamento assíncrono, ausência de RAG e continuidade manual em caso de indisponibilidade estão definidos. Não há questões funcionais ou arquiteturais abertas para iniciar a decomposição da implementação.
 
-1. Retomada: aprovada para conversas próprias ainda ativas, com limite de 20 na listagem.
-2. Histórico: mensagens completas persistidas somente durante a conversa ativa; contexto de inferência limitado.
-3. Retenção: 24 horas de inatividade; exclusão ao abandonar, expirar ou publicar.
-4. Anexos: somente na revisão/confirmação, reutilizando multipart e validações atuais.
-5. Inferência: Ollama local; Qwen3 4B como modelo-base da prova de conceito, condicionado aos critérios de avaliação.
-6. Processamento: assíncrono via Transactional Outbox/BullMQ, com SSE para notificação de estado e polling como fallback.
-7. RAG: não adotar na primeira versão; contexto curado.
-8. Indisponibilidade: o cliente poderá continuar editando manualmente e, se o rascunho estiver válido, confirmar/publicar sem nova inferência.
-
-Não há perguntas de produto ou arquitetura pendentes para iniciar a decomposição de implementação. Permanecem como gates de validação, e não como decisões em aberto: benchmark real do modelo/hardware, confirmação da compatibilidade transacional com o serviço atual de criação e execução dos testes previstos na seção 19.
+Permanecem apenas gates de validação: benchmark do modelo/hardware, verificação de licença, confirmação da fronteira transacional com o serviço de criação, validação de streaming SSE no runtime real e execução dos testes. Esses gates não reabrem as decisões aprovadas.
 
 
 
-1. **Retomada:** o cliente poderá listar e retomar conversas anteriores ou cada acesso iniciará uma nova conversa?
-2. **Histórico:** mensagens completas serão persistidas ou será mantido apenas contexto resumido e rascunho estruturado?
-3. **Retenção:** qual prazo para conversas abandonadas, mensagens e rascunhos? A solicitação publicada deve permanecer no domínio de negócio e não ser apagada junto com o histórico do assistente.
-4. **Anexos — decisão funcional aprovada:** os arquivos não serão enviados durante a conversa; o cliente poderá adicioná-los ou removê-los na etapa de revisão, antes da confirmação da publicação. O fluxo deverá reutilizar o mecanismo multipart e as validações existentes.
-5. **Inferência — direção aprovada:** utilizar Ollama localmente e priorizar um modelo gratuito. A escolha do modelo específico permanece pendente e deverá ser baseada em licença, compatibilidade, hardware, latência e qualidade em português.
-6. **Processamento:** síncrono, streaming ou assíncrono? A decisão depende da medição de latência e do timeout atual de 15 segundos do BFF.
-7. **RAG:** o conteúdo inicial será pequeno o suficiente para contexto curado, deixando embeddings/pgvector para uma necessidade comprovada?
-8. **Falha do provedor:** o cliente poderá continuar editando o rascunho manualmente e publicar pelo mesmo fluxo mesmo quando o modelo estiver indisponível?
-
-As respostas devem ser registradas como decisões aprovadas somente após discussão explícita.
-
-## 21. Documentos que deverão ser atualizados ao concluir a definição
-
-| Documento | Alteração prevista |
-|---|---|
-| `docs/02-functional-requirements.md` | Requisitos funcionais AI-RF, atores, regras e limites do assistente |
-| `docs/04-architecture.md` | Fronteiras, fluxo de inferência, integração com domínio e worker se aprovado |
-| `docs/06-api-guidelines.md` | Contratos finais de conversa, mensagem, rascunho e confirmação, identificados como planejados até implementação |
-| `docs/07-data-model.md` | Entidades, relações, índices, constraints, estados e retenção |
-| `docs/08-testing-and-ci.md` | Matriz de cenários convencionais, segurança e avaliação da IA |
-| `docs/09-environment-and-operations.md` | Configuração local do provedor, segredos, execução e troubleshooting |
-| `docs/10-security.md` | Ameaças, dados enviados ao modelo, prompt injection, limites e logs |
-| `docs/12-screen-map-and-navigation.md` | Rota, perfil CLIENT, estados e navegação |
-| `docs/adr/README.md` | Índice de ADRs propostas/aceitas, quando houver decisão arquitetural |
-| `docs/implementation/README.md` | Registro da Feature e Tasks |
-| `README.md` | Referência à documentação do assistente, quando a especificação estiver consolidada |
-
-As ADRs só serão criadas para decisões arquiteturais relevantes após comparação de alternativas e aprovação. A documentação técnica poderá conter propostas sem transformá-las em decisões Accepted.
-
-## 22. Critério de conclusão da fase de definição
-
-A fase de definição será considerada concluída quando:
-
-- O escopo funcional e os requisitos estiverem revisados e vinculados às regras atuais.
-- As questões abertas da seção 20 estiverem respondidas ou explicitamente adiadas com impacto conhecido.
-- Os contratos HTTP estiverem especificados com schemas, respostas, erros, autorização e idempotência.
-- O modelo de persistência e a política de retenção estiverem definidos.
-- A estratégia de inferência e o tratamento de latência estiverem escolhidos com evidência ou critérios de validação.
-- A necessidade de RAG, filas, streaming e bibliotecas estiver justificada.
-- A integração com `ServiceRequestService.create` estiver descrita sem duplicar regras.
-- A estratégia de segurança, testes, avaliação e observabilidade estiver documentada.
-- Todos os documentos pertinentes estiverem atualizados e coerentes entre si.
-- As decisões relevantes estiverem registradas em ADRs com estado correto.
-- O responsável pelo projeto tiver revisado e aprovado explicitamente a especificação.
-
-Até esse ponto, todo o conteúdo permanece proposta de desenho. Nenhuma dependência, migration, infraestrutura ou código de aplicação está autorizado por este documento.
 
 
 ## 21. Contratos operacionais consolidados — decisões aprovadas
