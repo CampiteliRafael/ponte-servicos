@@ -35,7 +35,8 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir a topologia B1: Outbox Dispatcher e AI Worker como componentes independentes no processo worker separado já existente; manter o worker de retenção e isolar a fila de IA.
 - [x] Definir PostgreSQL LISTEN/NOTIFY como mecanismo exclusivo de ativação do Outbox Dispatcher, sem polling periódico; manter varreduras de recuperação na inicialização e após reconexões.
 - [ ] Detalhar modelo físico, claim/concorrência, retries, jobId estável, idempotência, ordenação por conversa, expiração e recuperação do Outbox.
-- [x] Definir a coordenação de reconexões do listener PostgreSQL com máquina de estados e single-flight, impedindo tentativas concorrentes e reconexão após início do shutdown.\n- [x] Definir backoff exponencial com Full Jitter para reconexão do listener PostgreSQL, com base inicial de 1 segundo e limite máximo de 30 segundos.
+- [x] Definir a coordenação de reconexões do listener PostgreSQL com máquina de estados e single-flight, impedindo tentativas concorrentes e reconexão após início do shutdown.
+- [x] Definir backoff exponencial com Full Jitter para reconexão do listener PostgreSQL, com base inicial de 1 segundo e limite máximo de 30 segundos.
 - [ ] Detalhar condições e limites de retry, tratamento de falhas permanentes, coalescing de notificações, descarte de conexões antigas, shutdown gracioso e observabilidade.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
