@@ -502,13 +502,16 @@ Compartilhar o processo não significa compartilhar responsabilidades ou necessa
 O Outbox reduz a janela de inconsistência entre persistência e agendamento, mas **não oferece entrega exactly-once**. Se o BullMQ aceitar um job e o processo cair antes de marcar o evento como publicado, o mesmo evento poderá ser despachado novamente. O desenho deverá, portanto, usar identidade estável do evento/job e idempotência no processamento, evitando respostas duplicadas ou atualizações incorretas do rascunho.
 
 Permanecem pendentes de definição:
-- Modelo físico do Outbox, tipos de evento, payload mínimo, índices e política de limpeza.
-- Estratégia de leitura/claim dos eventos, concorrência e prevenção de disputa entre despachantes.
-- Política de retry/backoff, limite de tentativas, falha definitiva e recuperação após indisponibilidade do Redis.
-- Identidade estável do job e garantias de idempotência no AI Worker.
+- Modelo físico do Outbox, tipos de evento, payload mínimo, índices, constraints e política de limpeza.
+- Estados finais e transições permitidas, incluindo os metadados físicos do claim e da lease.
+- Tamanho dos lotes e detalhes de serialização das varreduras, mantendo o coalescing já aprovado.
+- Limite global de ciclos de retry, dead-letter e recuperação/reprocessamento após indisponibilidade prolongada do Redis/BullMQ.
+- Detalhes físicos da idempotência no AI Worker, incluindo chave única, aquisição concorrente do processamento e persistência transacional do resultado.
 - Ordenação de mensagens por conversa e comportamento quando uma conversa expirar ou for encerrada antes da execução.
-- Frequência/estratégia de execução do despachante e encerramento gracioso.
-- Isolamento operacional, limites de concorrência e observabilidade dos componentes.
+- Política de retry da inferência no AI Worker, distinta do retry de publicação do Outbox Dispatcher.
+- Limites de concorrência, configuração da fila isolada de IA e integração operacional dos componentes.
+
+A seleção/reserva com `SKIP LOCKED`, claim token e lease; retry de publicação; identidade estável do job; e direção de idempotência estão definidos na seção 16.3. O encerramento gracioso e a observabilidade do Dispatcher estão definidos na seção 16.6.
 
 Esta aprovação define a direção arquitetural e a topologia B1, mas **não autoriza implementação**, criação de tabelas/migrations, dependências, filas ou alteração de código. Esses itens dependem da conclusão da especificação técnica e de aprovação explícita da etapa de implementação.
 
