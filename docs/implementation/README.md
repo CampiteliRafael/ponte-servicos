@@ -155,6 +155,15 @@ A branch de trabalho deve ser criada a partir da referência atualizada da base.
   - [TASK-026 — Interface conversacional e revisão do rascunho](./TASK-026-ai-assistant-web-experience.md) — PLANNED.
   - [TASK-027 — Confirmação idempotente e publicação da solicitação](./TASK-027-ai-assistant-confirmation-and-publication.md) — PLANNED.
   - [TASK-028 — Validação integrada, segurança e liberação da FEAT-010](./TASK-028-ai-assistant-integrated-validation.md) — PLANNED.
+  - [TASK-020 — Validação técnica dos gates do assistente](./TASK-020-ai-assistant-technical-validation.md) — PLANNED.
+  - [TASK-021 — Persistência conversacional e ciclo de vida](./TASK-021-ai-assistant-persistence-and-retention.md) — PLANNED.
+  - [TASK-022 — API de conversas, mensagens e rascunhos](./TASK-022-ai-assistant-conversation-api.md) — PLANNED.
+  - [TASK-023 — Transactional Outbox, Dispatcher e infraestrutura do AI Worker](./TASK-023-ai-assistant-outbox-and-worker.md) — PLANNED.
+  - [TASK-024 — Adaptador Ollama e processamento de inferência](./TASK-024-ai-assistant-ollama-inference.md) — PLANNED.
+  - [TASK-025 — Eventos SSE, Redis Pub/Sub e adaptação do BFF](./TASK-025-ai-assistant-sse-and-bff.md) — PLANNED.
+  - [TASK-026 — Interface conversacional e revisão do rascunho](./TASK-026-ai-assistant-web-experience.md) — PLANNED.
+  - [TASK-027 — Confirmação idempotente e publicação da solicitação](./TASK-027-ai-assistant-confirmation-and-publication.md) — PLANNED.
+  - [TASK-028 — Validação integrada, segurança e liberação da FEAT-010](./TASK-028-ai-assistant-integrated-validation.md) — PLANNED.
 
 
 - [FEAT-009 — Ocorrências, cancelamentos e decisões administrativas](./FEAT-009-occurrences-and-cancellations.md) — IN_REVIEW.
