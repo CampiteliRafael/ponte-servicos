@@ -145,7 +145,7 @@ A branch de trabalho deve ser criada a partir da referência atualizada da base.
 ## Features em andamento
 
 - [FEAT-010 — Assistente conversacional para criação de solicitações](./FEAT-010-ai-assisted-service-request-creation.md) — PLANNED.
-  - [TASK-019 — Especificação funcional e arquitetural integrada](./TASK-019-ai-assistant-specification.md) — IN_PROGRESS.
+  - [TASK-019 — Especificação funcional e arquitetural integrada](./TASK-019-ai-assistant-specification.md) — DONE.
 
 
 - [FEAT-009 — Ocorrências, cancelamentos e decisões administrativas](./FEAT-009-occurrences-and-cancellations.md) — IN_REVIEW.
