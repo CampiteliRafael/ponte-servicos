@@ -159,12 +159,6 @@ Permanecem candidatas para investigação, sem aprovação de adoção:
 - PostgreSQL com pgvector, caso busca semântica seja necessária e a extensão seja compatível com a infraestrutura atual.
 - Zod ou mecanismo de validação já adotado no projeto para validar dados estruturados.
 - LangSmith ou alternativa local para rastreamento e avaliação, após análise de privacidade.
-- LangChain.js para integração com modelos e ferramentas.
-- LangGraph.js para orquestração de fluxos com estado e pontos de aprovação.
-- Embeddings e RAG para consultar conhecimento confiável do Ponte, caso a análise demonstre necessidade.
-- PostgreSQL com pgvector, caso busca semântica seja necessária e a extensão seja compatível com a infraestrutura atual.
-- Zod ou mecanismo de validação já adotado no projeto para validar dados estruturados.
-- LangSmith ou alternativa local para rastreamento e avaliação, após análise de privacidade.
 
 A seleção do modelo deverá considerar licença e condições de uso, gratuidade, compatibilidade com Ollama, desempenho no hardware disponível, consumo de memória, latência, qualidade em português, capacidade de produzir saídas estruturadas e segurança. O custo operacional da máquina local também deverá ser considerado. A arquitetura deverá manter o domínio independente do modelo e do provedor.
 
@@ -352,7 +346,7 @@ O fluxo conceitual é:
 
 Uma inferência que termine rapidamente poderá ser apresentada à interface na primeira consulta de estado após o recebimento; o contrato não deverá pressupor que a resposta estará pronta no momento do retorno inicial.
 
-O processamento assíncrono não elimina erros da API nem falhas do provedor. Ele separa a aceitação da mensagem da conclusão da inferência. Ainda será necessário tratar falha ao persistir/agendar, indisponibilidade do Ollama, timeout do worker, resposta inválida, retries, falha definitiva, cancelamento, concorrência e idempotência. Uma falha de inferência não poderá perder a mensagem do cliente nem publicar uma solicitação.
+O processamento assíncrono não elimina erros da API nem falhas do provedor. Ele separa a aceitação da mensagem da conclusão da inferência. Ainda será necessário tratar falha ao persistir/agendar, indisponibilidade do Ollama, timeout do worker, resposta inválida, política de retry da inferência, falha definitiva, cancelamento, concorrência e idempotência. A política de retry de publicação do Outbox no BullMQ está definida na seção 16.3 e não substitui a política própria de retry da inferência. Uma falha de inferência não poderá perder a mensagem do cliente nem publicar uma solicitação.
 
 O BFF mantém seu timeout padrão de 15 segundos; não há motivo, nesta direção, para ampliá-lo globalmente. A adoção de BullMQ deverá respeitar o ADR-0009 e a arquitetura atual: embora Redis/BullMQ já existam, a fila atual não deve ser reutilizada automaticamente. Isolamento, concorrência, política de retry, limites e operação do processamento de IA precisam ser avaliados.
 
@@ -368,7 +362,7 @@ Permanecem pendentes:
 - Polling, reconexão e recuperação deverão garantir que a interface não dependa de um evento transitório como única fonte de verdade: PostgreSQL continuará sendo a fonte de verdade do estado.
 
 - Estados e transições de mensagem/conversa, incluindo falha recuperável e definitiva.
-- Política de retry, backoff, limite de tentativas, dead-letter/reprocessamento e prevenção de duplicidade.
+- Política de retry/backoff e falha definitiva da inferência no AI Worker; a política de publicação do Outbox Dispatcher é definida na seção 16.3.
 - Comportamento quando o cliente envia outra mensagem enquanto uma inferência anterior está em andamento.
 - Cancelamento, desconexão e recuperação após recarregar a página.
 - Estratégia de isolamento e capacidade da fila/worker, considerando que o Ollama executará localmente no hardware disponível.
@@ -476,7 +470,7 @@ Fluxo proposto:
 1. A API valida a mensagem e, em uma única transação PostgreSQL, persiste a mensagem do cliente e o evento Outbox correspondente.
 2. O Outbox Dispatcher publica um job na fila BullMQ apropriada e registra o despacho confirmado.
 3. O AI Worker executa a inferência e persiste a resposta e o estado atualizado no PostgreSQL.
-3. Somente após a persistência bem-sucedida, o worker publica um evento mínimo no canal Pub/Sub.
+4. Somente após a persistência bem-sucedida, o worker publica um evento mínimo no canal Pub/Sub.
 4. O servidor HTTP recebe o evento e notifica, por SSE, as conexões autorizadas relacionadas à conversa.
 5. O navegador consulta a API para obter o conteúdo e o estado persistidos; o evento não precisa transportar o texto da conversa ou a resposta do modelo.
 
@@ -541,22 +535,26 @@ Os mecanismos têm funções diferentes e complementares: `SKIP LOCKED` coordena
 
 **Recuperação por lease — direção aprovada:** a reserva deverá ter prazo de validade para que eventos não permaneçam indefinidamente em processamento caso o processo Dispatcher seja interrompido. Após a expiração, um novo ciclo poderá recuperar o evento e realizar uma nova reserva, observando os controles de concorrência e idempotência. Duração, renovação, critérios de recuperação e limites de tentativas ainda não foram definidos.
 
-**Proteção contra reservas antigas — em estudo:** um identificador de reserva (*claim token*) é uma alternativa para garantir que somente o Dispatcher que possui a reserva vigente possa concluir ou alterar o evento. O token deverá mudar a cada nova reserva; atualizações condicionais ao token atual impediriam que um processo antigo, retomado após a expiração, sobrescrevesse o trabalho de quem assumiu o evento. A adoção e os detalhes desse mecanismo ainda precisam ser avaliados antes de serem registrados como decisão.
+**Lease e proteção contra reservas antigas — decisões aprovadas:** cada reserva terá uma lease inicial de **60 segundos**, renovada a cada **30 segundos** enquanto a publicação no BullMQ continuar em andamento. Cada nova reserva receberá um **claim token único**. Toda atualização que conclua, altere ou libere uma reserva deverá verificar o token vigente; uma operação antiga cujo token já não corresponda não poderá modificar o evento. Se a publicação ficar com resultado incerto, o evento não será marcado como publicado nem terá sua reserva liberada enquanto a operação puder continuar; a lease permitirá recuperação posterior, conforme o shutdown definido na seção 16.6.
+
+A duração e a renovação da lease são parâmetros iniciais aprovados para a primeira versão. A implementação deverá garantir que a renovação não prolongue indefinidamente uma publicação travada e que a perda da propriedade do claim impeça atualizações tardias.
 
 A publicação no BullMQ continuará sujeita à possibilidade de repetição: o Redis pode aceitar um job e o processo falhar antes de registrar `PUBLISHED` no PostgreSQL. Portanto, a identidade estável do job e a idempotência do AI Worker permanecem necessárias; claim/lease não fornecem entrega exactly-once.
 
 **Fronteira de autenticação:** a API HTTP valida a sessão stateful, a autorização e a propriedade da conversa antes de persistir a mensagem e o evento Outbox. O Dispatcher e o AI Worker atuam sobre identificadores internos e dados persistidos; não devem transportar cookies, identificadores de sessão ou tokens CSRF do cliente nos jobs, nem reautenticar o usuário como se fossem requisições HTTP. A autorização de acesso do cliente continua sendo aplicada nas operações HTTP e SSE, enquanto os componentes assíncronos devem respeitar os vínculos de propriedade já persistidos e os limites do caso de uso.
 
+**Retry de publicação no BullMQ — decisão aprovada:** cada ciclo de publicação terá até **5 tentativas no total, incluindo a tentativa inicial**. Falhas classificadas como transitórias serão repetidas com backoff exponencial e Full Jitter, usando base de **1 segundo** e teto de **30 segundos** (`random(0, min(30s, 1s × 2^n))`). Falhas `PERMANENT` ou `UNKNOWN` não serão repetidas automaticamente: o evento irá para estado `FAILED`, com registro suficiente para investigação. Se as cinco tentativas transitórias do ciclo forem esgotadas, o evento voltará a `PENDING` e uma nova varredura de recuperação será agendada para **30 segundos depois**. Esse agendamento é uma recuperação pontual de eventos adiados, não polling periódico do Dispatcher; o LISTEN/NOTIFY continua sendo o mecanismo normal de ativação. O limite global de ciclos/tentativas e eventual dead-letter/reprocessamento manual ainda precisam ser definidos, portanto não se deve interpretar cinco tentativas como limite total de vida do evento.
+
+**Identidade e idempotência do job — decisão aprovada:** o `jobId` BullMQ deverá ser estável e derivado do identificador do evento Outbox (`outboxEventId`). A identidade estável reduz jobs duplicados na fila, mas não é garantia suficiente de processamento exactly-once. Antes de iniciar inferência, o AI Worker deverá consultar o estado persistido associado ao evento/mensagem e não repetir uma inferência já concluída. A aquisição do direito de processar e a persistência da resposta/estado concluído deverão ser protegidas contra concorrência e duplicidade; resultado e conclusão deverão ser gravados de forma transacional ou por mecanismo persistente equivalente, com chave idempotente única. Um job repetido após conclusão deverá terminar sem produzir nova resposta nem atualizar novamente o rascunho.
+
 Permanecem pendentes:
-- Modelo físico do Outbox e dos metadados de reserva.
-- Estados finais e transições permitidas para eventos.
-- Duração e eventual renovação da lease, e política para recuperar reservas expiradas.
-- Adoção final do claim token ou mecanismo equivalente de fencing/controle de propriedade.
-- Tamanho do lote e estratégia de coalescing/serialização de notificações para evitar varreduras concorrentes.
-- Retry/backoff, limite de tentativas, falha definitiva e recuperação após indisponibilidade do Redis.
-- Identidade estável do job e idempotência no AI Worker.
-- Ordenação de mensagens por conversa e tratamento de conversa expirada/encerrada.
-- Encerramento gracioso e observabilidade do Dispatcher.
+- Modelo físico do Outbox, payload, índices, estados e política de limpeza.
+- Tamanho do lote e detalhes de serialização/coalescing para evitar varreduras concorrentes.
+- Limite global de ciclos de retry, dead-letter e procedimento de reprocessamento após falha definitiva.
+- Política de retry específica da inferência no AI Worker, distinta do retry de publicação.
+- Ordenação de mensagens por conversa e comportamento quando uma conversa expirar/for encerrada antes da execução.
+- Detalhes físicos da chave idempotente, aquisição concorrente do processamento e constraints/transações correspondentes.
+- Recuperação quando Redis/BullMQ estiver indisponível por período prolongado.
 
 
 ### 16.4. Ativação do Outbox Dispatcher com PostgreSQL LISTEN/NOTIFY — direção aprovada
@@ -577,7 +575,7 @@ A direção de integração é:
 
 Registrar o `LISTEN` antes da varredura de recuperação evita uma janela de corrida: eventos anteriores à inscrição serão encontrados pela consulta; eventos confirmados depois da inscrição poderão também gerar notificações. Um mesmo evento poderá ser encontrado pela varredura e por uma notificação próxima no tempo, portanto os mecanismos de claim, lease e idempotência definidos na seção 16.3 continuam obrigatórios.
 
-A conexão dedicada deverá ter tratamento explícito de erro, encerramento e reconexão, com espera progressiva e limite para evitar tentativas agressivas. Os detalhes de backoff/jitter, serialização ou coalescing de sinais, limites operacionais, shutdown e observabilidade ainda deverão ser especificados antes da implementação.
+A conexão dedicada deverá ter tratamento explícito de erro, encerramento e reconexão, com espera progressiva e limite para evitar tentativas agressivas. O backoff/jitter, a classificação de falhas, o coalescing, o shutdown e a observabilidade estão definidos nas seções 16.5 e 16.6. Permanecem pendentes a matriz completa de erros do listener e os detalhes físicos de descarte da conexão anterior.
 
 Essa decisão elimina o polling periódico do **Outbox Dispatcher**. Ela não altera o polling de fallback mencionado na estratégia de SSE da interface, que é um mecanismo separado para o navegador recuperar o estado da conversa quando o canal SSE não estiver disponível.
 
@@ -634,7 +632,7 @@ A categoria `UNKNOWN` evita assumir que repetir uma operação desconhecida é s
 
 A classificação dos erros será contextual: código/tipo do erro, fase do ciclo de vida e estado do Dispatcher deverão ser considerados em conjunto. Por exemplo, `ECONNREFUSED` pode ser transitório quando o PostgreSQL está iniciando, mas pode indicar configuração incorreta se a porta estiver errada; `ECONNRESET` em uma conexão ativa pode indicar interrupção transitória, enquanto durante `STOPPING` pode decorrer do encerramento esperado; `ETIMEDOUT` deverá permanecer `UNKNOWN` inicialmente quando não houver contexto suficiente para distinguir instabilidade temporária de configuração/rede persistente.
 
-Permanecem pendentes a matriz completa de códigos e condições por fase (`connect`, `LISTEN/query`, eventos `error` e `end`), critérios para outros erros ambíguos, condições e limites de retry transitório, política de descarte da conexão anterior, detalhes do shutdown gracioso e observabilidade.
+Permanecem pendentes a matriz completa de códigos e condições por fase (`connect`, `LISTEN/query`, eventos `error` e `end`), critérios para outros erros ambíguos e a política física de descarte/encerramento da conexão anterior. O retry de publicação BullMQ é independente e está definido na seção 16.3; shutdown e observabilidade estão definidos na seção 16.6.
 
 
 ### 16.6. Shutdown gracioso e observabilidade — decisões aprovadas
@@ -652,7 +650,7 @@ O encerramento do Dispatcher deverá respeitar o ciclo de vida independente dos 
 7. Se PostgreSQL estiver indisponível e não for possível liberar claims durante o shutdown, o encerramento não deverá ser prolongado; a lease permitirá a recuperação posterior.
 8. AI Worker e o componente de retenção mantêm ciclos de vida independentes. O Dispatcher não deverá encerrar prematuramente o processo worker por concluir seu próprio shutdown.
 
-A liberação ou atualização de claim deverá verificar que a reserva ainda pertence ao Dispatcher que executa a operação, por claim token ou mecanismo equivalente de fencing. A escolha física desse mecanismo permanece vinculada à definição do modelo Outbox e ainda precisa ser fechada.
+A liberação ou atualização de claim deverá verificar que a reserva ainda pertence ao Dispatcher que executa a operação, comparando o claim token único da reserva vigente. O token muda a cada nova reivindicação e funciona como mecanismo de fencing contra callbacks ou operações atrasadas.
 
 #### Saúde operacional independente
 
@@ -826,7 +824,7 @@ Não há justificativa confirmada para introduzir pgvector ou uma pipeline de em
 - A política de retenção deve contemplar mensagens, rascunhos, conversas abandonadas, falhas, exclusão e dados pessoais.
 - O provedor local não deve ser exposto à rede pública. Se houver API hospedada, avaliar transferência de dados, região, retenção, termos e custos.
 
-A política de retenção ainda depende de decisão do responsável. Não presumir prazo ou exclusão automática.
+A política funcional de retenção foi aprovada: mensagens, rascunhos e dados exclusivos da conversa existem somente enquanto ela estiver ativa e são removidos ao abandono, à expiração após 24 horas sem interação do cliente ou após a publicação concluída. A solicitação publicada permanece no domínio de solicitações. O mecanismo físico de exclusão, concorrência com operações em andamento e eventual retenção de metadados não conversacionais continuam pendentes, conforme a seção 6.
 
 ## 19. Testes, avaliação e observabilidade — plano proposto
 
