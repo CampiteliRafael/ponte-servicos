@@ -707,7 +707,7 @@ A exposição inicial será feita por logs JSON na saída já utilizada pelo Wor
 
 Os logs estruturados deverão incluir, quando aplicável, `timestamp`, `level`, `component` (por exemplo, `outbox-dispatcher`), `event`, `state`, `errorCode`, `durationMs`, `workerInstanceId` e os identificadores de rastreabilidade relevantes: `conversationId`, `messageId`, `outboxEventId`, `jobId` e `correlationId`. O `correlationId` deverá ser propagado entre componentes, não recriado a cada etapa. Não registrar texto integral de mensagens, credenciais, tokens ou outros dados sensíveis.
 
-O resumo de métricas deverá conter `lastSuccessfulCollectionAt) e `metricsStale`. O último timestamp só muda após coleta bem-sucedida. `metricsStale` passa a `true` assim que uma coleta falhar ou ficar pendente além do próximo intervalo por ainda estar em andamento; permanece `true` até uma coleta concluída com sucesso, quando volta a `false`. Não será aplicado limite temporal adicional para ocultar falhas conhecidas.
+O resumo de métricas deverá conter `lastSuccessfulCollectionAt` e `metricsStale`. O último timestamp só muda após coleta bem-sucedida. `metricsStale` passa a `true` assim que uma coleta falhar ou ficar pendente além do próximo intervalo por ainda estar em andamento; permanece `true` até uma coleta concluída com sucesso, quando volta a `false`. Não será aplicado limite temporal adicional para ocultar falhas conhecidas.
 
 #### Falhas da própria observabilidade
 
