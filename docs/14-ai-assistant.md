@@ -963,3 +963,47 @@ A estratégia de Ollama, baseline Qwen3 4B, integração HTTP direta e ausência
 A definição funcional/arquitetural está fechada. Antes de declarar a implementação pronta, são obrigatórios: benchmark real do Qwen3 4B no hardware de referência; verificação de licença; inspeção da fronteira transacional atual de `ServiceRequestService.create` para garantir confirmação idempotente sem duplicar regras; validação do streaming SSE no runtime Next.js/BFF; e execução da matriz de testes da seção 19. Esses gates não reabrem decisões de produto nem autorizam implementação por si só.
 
 Não será criada infraestrutura de dead-letter, monitoramento externo, RAG, múltiplos agentes, escala horizontal, fila de mensagens por conversa ou histórico de versões do rascunho na primeira versão.
+
+## 22. Decomposição da implementação — FEAT-010
+
+A definição funcional e arquitetural está concluída. A implementação foi dividida em Tasks pequenas o suficiente para revisão isolada, mantendo dependências explícitas e evitando duplicar responsabilidades entre persistência, API, processamento, inferência, transporte, interface e publicação.
+
+O plano detalhado e os critérios de execução estão nos registros individuais:
+
+| Ordem | Task | Responsabilidade |
+|---:|---|---|
+| 1 | [TASK-020 — Validação técnica dos gates](./implementation/TASK-020-ai-assistant-technical-validation.md) | Benchmark/licença do modelo, prova SSE no runtime real e inspeção transacional da publicação. |
+| 2 | [TASK-021 — Persistência e ciclo de vida](./implementation/TASK-021-ai-assistant-persistence-and-retention.md) | Schema Prisma, constraints, idempotência e retenção integrada ao worker atual. |
+| 3 | [TASK-022 — API de conversas e rascunhos](./implementation/TASK-022-ai-assistant-conversation-api.md) | Endpoints, autorização, limites, concorrência, mensagens e gravação atômica da Outbox. |
+| 4 | [TASK-023 — Outbox e worker](./implementation/TASK-023-ai-assistant-outbox-and-worker.md) | LISTEN/NOTIFY, claims/leases, BullMQ, retry, recuperação, shutdown e saúde operacional. |
+| 5 | [TASK-024 — Ollama e inferência](./implementation/TASK-024-ai-assistant-ollama-inference.md) | Adaptador, contexto curado, schema de saída, validação e idempotência do processamento. |
+| 6 | [TASK-025 — SSE e BFF](./implementation/TASK-025-ai-assistant-sse-and-bff.md) | Redis Pub/Sub, eventos mínimos, stream autenticado e fallback por polling. |
+| 7 | [TASK-026 — Interface conversacional](./implementation/TASK-026-ai-assistant-web-experience.md) | Tela, histórico, conversa, edição/revisão do rascunho e anexos. |
+| 8 | [TASK-027 — Confirmação e publicação](./implementation/TASK-027-ai-assistant-confirmation-and-publication.md) | Confirmação idempotente e reutilização de `ServiceRequestService.create`. |
+| 9 | [TASK-028 — Validação integrada](./implementation/TASK-028-ai-assistant-integrated-validation.md) | Dataset, segurança, E2E, regressão, CI e gates de liberação. |
+
+### 22.1. Ordem e regras de execução
+
+- TASK-020 é a primeira atividade: seus resultados podem confirmar ou exigir ajuste técnico documentado antes de persistência/integração.
+- TASK-021 precede as APIs que dependem dos modelos persistidos.
+- TASK-022 grava mensagem e evento Outbox atomicamente; TASK-023 implementa o despacho efetivo e o consumidor.
+- TASK-024 conecta o consumidor ao Ollama e valida a saída antes de persistir qualquer patch.
+- TASK-025 implementa notificação de estado; a fonte de verdade continua sendo PostgreSQL.
+- TASK-026 integra os contratos já estabilizados; a UI não substitui validação da API.
+- TASK-027 só publica após confirmação humana da versão/hash revisados e reutiliza o caso de uso existente.
+- TASK-028 valida a solução completa. A FEAT-010 só poderá passar para DONE depois de todas as Tasks aplicáveis concluídas, critérios integrados atendidos e CI aprovada no SHA final.
+
+As Tasks não autorizam por si só a implementação. Cada início deve respeitar a aprovação explícita do usuário, a branch de trabalho autorizada e o estado atualizado do repositório. Mudanças em contratos, domínio ou arquitetura identificadas durante os gates devem ser discutidas e documentadas antes de prosseguir.
+
+### 22.2. Fronteiras para evitar duplicação
+
+- TASK-021 é responsável por estrutura física, constraints e retenção; não implementa regras HTTP.
+- TASK-022 é responsável por autorização, ciclo de vida da conversa, mensagens e escrita Outbox; não executa inferência nem publica jobs.
+- TASK-023 é responsável por despacho e infraestrutura do worker; não constrói prompts nem interpreta respostas do modelo.
+- TASK-024 é responsável por inferência e validação da saída; não decide autorização nem publica solicitações.
+- TASK-025 é responsável por notificação de estado e transporte SSE; não armazena histórico nem substitui consultas HTTP.
+- TASK-026 apresenta e edita dados via contratos da API; não é autoridade de domínio.
+- TASK-027 é a única Task da Feature que executa a confirmação/publicação e reutiliza o serviço existente.
+- TASK-028 concentra validação integrada e evidências, sem substituir os testes de cada Task.
+
+Todos os registros e estados estão indexados em `docs/implementation/README.md`. Na criação das Tasks, nenhuma implementação de aplicação, migration ou dependência foi iniciada.
