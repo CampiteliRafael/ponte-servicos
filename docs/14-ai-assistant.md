@@ -593,6 +593,7 @@ A máquina de estados deverá representar, conceitualmente, os seguintes estados
 - `CONNECTED`: conexão ativa e inscrição `LISTEN` confirmada pelo PostgreSQL.
 - `RECONNECTING`: recuperação após perda ou falha da conexão ativa.
 - `STOPPING`: encerramento em andamento; novas tentativas de conexão não devem ser iniciadas.
+- `FAILED`: falha permanente que exige intervenção; o Dispatcher interrompe as tentativas automáticas e permanece inativo até uma recuperação controlada.
 
 O estado `CONNECTED` não poderá ser definido apenas porque o socket foi aberto: será necessário aguardar a confirmação do comando `LISTEN`. No fluxo de reconexão, a varredura de recuperação ocorrerá somente depois dessa confirmação, conforme a seção 16.4.
 
@@ -602,7 +603,18 @@ A coordenação deverá também respeitar o encerramento: quando o Dispatcher en
 
 Esta decisão define o comportamento de coordenação, não o código ou a implementação final da máquina de estados. Foi aprovada a política de reconexão com **backoff exponencial e Full Jitter**, usando base inicial de **1 segundo** e limite máximo de **30 segundos**. Em cada tentativa, o tempo de espera será sorteado uniformemente entre zero e o limite calculado para aquela tentativa: `random(0, min(30s, 1s × 2^n))`, considerando `n` como o número de falhas consecutivas anteriores à tentativa. O contador e o cálculo exato deverão ser implementados de forma consistente e testável.
 
-Permanecem pendentes a definição das condições e limites de retry, tratamento de falhas permanentes, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
+#### Tratamento de falhas permanentes — decisão aprovada
+
+O comportamento do Dispatcher diante de falhas permanentes foi definido para preservar os demais componentes que compartilham o processo worker na topologia B1:
+
+- **Falhas transitórias:** permanecem sujeitas à reconexão automática com backoff exponencial e Full Jitter já definidos.
+- **Falhas permanentes que exigem intervenção**, como configuração, autenticação ou protocolo inválidos: o Dispatcher entra em `FAILED`, registra o erro, interrompe novas tentativas automáticas e permanece inativo. O processo worker não deverá ser encerrado apenas por essa falha do Dispatcher.
+- **Recuperação:** após corrigir a causa, será necessária uma reinicialização controlada do componente ou do processo. Não haverá, nesta definição, mecanismo de reativação automática em tempo de execução.
+- **Falhas fatais do processo:** problemas que comprometam a integridade do próprio worker poderão justificar o encerramento do processo, independentemente do estado isolado do Dispatcher.
+
+O estado `FAILED` deve ser observável e não pode impedir que AI Worker e o componente de retenção continuem operando de forma independente. A classificação técnica dos códigos/condições de erro, os limites de retry para falhas transitórias e a forma de expor a saúde do componente ainda precisam ser especificados.
+
+Permanecem pendentes a definição das condições e limites de retry, a classificação técnica dos erros, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
 
 
 ## 17. Estratégia de IA e conhecimento — alternativas
