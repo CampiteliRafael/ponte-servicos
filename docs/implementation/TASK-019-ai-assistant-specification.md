@@ -39,7 +39,7 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir backoff exponencial com Full Jitter para reconexão do listener PostgreSQL, com base inicial de 1 segundo e limite máximo de 30 segundos.
 - [x] Definir o comportamento diante de falhas permanentes do Dispatcher: entrar em `FAILED`, interromper retries automáticos e aguardar recuperação controlada, sem encerrar os demais componentes do processo worker.
 - [x] Definir as categorias técnicas `TRANSIENT`, `PERMANENT` e `UNKNOWN` e o comportamento operacional de cada uma para o Outbox Dispatcher.
-- [ ] Concluir a matriz de códigos/condições por fase e critérios para erros ambíguos; definir condições/limites de retry transitório, descarte de conexões antigas, shutdown gracioso e observabilidade. (Decisões parciais aprovadas: classificação contextual; responsabilidades dos eventos `error`, `end` e `notification`; coalescing com indicador de trabalho pendente; varreduras de recuperação na inicialização e após reconexão.)
+- [ ] Concluir a matriz de códigos/condições por fase e critérios para erros ambíguos; definir condições/limites de retry transitório e política de descarte de conexões antigas. (Shutdown gracioso e observabilidade do Outbox Dispatcher foram especificados na seção 16.6 de `docs/14-ai-assistant.md`.)
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
 - [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
@@ -71,12 +71,13 @@ Arquivos principais já auditados:
 | Conferir contrato real de criação e validações | Inspeção de código | Aprovado por inspeção | `service-request.service.ts`, `service-request.controller.ts` |
 | Conferir allowlist e timeout do BFF | Inspeção de código | Aprovado por inspeção | `api-proxy.ts` |
 | Conferir estado do schema e dependências atuais | Inspeção de código/configuração | Aprovado por inspeção | `schema.prisma`, `apps/api/package.json`, `apps/web/package.json` |
-| Validar consistência da especificação entre documentos | Revisão documental | Pendente | A definir |
+| Validar consistência da especificação entre documentos | Revisão documental | Pendente | Revisão após atualização documental |
 
 ## Qualidade e documentação
 
 - [x] Auditoria do baseline registrada em `docs/14-ai-assistant.md`.
-- [ ] Documentos relacionados atualizados.
+- [x] Atualizar a especificação e este registro com as decisões aprovadas de shutdown e observabilidade do Outbox Dispatcher.
+- [ ] Demais documentos relacionados atualizados.
 - [ ] Propostas revisadas com o responsável.
 - [ ] ADRs relevantes avaliadas.
 - [ ] Pendências e limitações registradas.
