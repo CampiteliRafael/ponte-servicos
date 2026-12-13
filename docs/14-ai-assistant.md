@@ -349,7 +349,7 @@ Decisões finais de processamento e notificação:
 
 - A API persiste a mensagem e o evento Outbox e responde `202 Accepted` com `conversationId`, `messageId`, `sequence` e estado `PENDING`. A inferência nunca será executada dentro da requisição HTTP.
 - O processamento será sequencial por conversa: somente uma mensagem poderá estar em `PENDING`/`PROCESSING` por vez. Uma nova mensagem durante processamento será rejeitada com `409 CONVERSATION_BUSY`; a interface deverá aguardar a conclusão. Não haverá fila de mensagens do usuário na primeira versão.
-- O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada. Uma chave diferente enquanto houver mensagem em processamento receberá conflito.
+- O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada. Uma chave diferente enquanto houver mensagem em processamento receberá conflito. A conversa aceita no máximo 50 mensagens USER; após isso retorna `409 CONVERSATION_MESSAGE_LIMIT`.
 - SSE será o canal primário de notificação de estado. O evento não transportará conteúdo da mensagem nem resposta do modelo; após recebê-lo, o navegador consultará a API. Polling de fallback ocorrerá a cada 3 segundos enquanto houver processamento ativo.
 - A política de retry da inferência, cancelamento e recuperação está definida na seção 21.3. A política de retry de publicação Outbox→BullMQ está definida na seção 16.3.
 - O worker persistirá o resultado antes da notificação Redis Pub/Sub. Perda ou duplicidade de notificação não altera a fonte de verdade PostgreSQL.
@@ -369,9 +369,9 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 - Todas as consultas incluem `ownerId` no filtro; UUID não substitui autorização.
 
 **AssistantMessage**
-- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `processingGeneration` inteiro crescente; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
+- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `processingGeneration` inteiro crescente; `inReplyToMessageId` opcional e único para vincular a resposta do assistente à mensagem do cliente; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
 - Constraints: único `(conversationId, sequence)`; único `(conversationId, clientRequestId)` quando clientRequestId não for nulo. Cada retry explícito incrementa `processingGeneration` e cria novo evento Outbox para a mesma mensagem.
-- O texto integral só existe na tabela enquanto a conversa estiver ativa.
+- O texto integral só existe na tabela enquanto a conversa estiver ativa. Limite de 50 mensagens USER por conversa; a resposta do assistente não conta para esse limite. O limite total de contexto é independente e está na seção 18.
 
 **ServiceRequestDraft**
 - Uma linha por conversa, com `conversationId` único; `version`; campos compatíveis com `CreateServiceRequestInput`; `missingFields` e `ambiguousFields` calculados pelo backend; `updatedAt`.
@@ -385,8 +385,8 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 - As referências de IDs do Outbox são identificadores operacionais; a limpeza de conversa não deve depender de manter mensagens por causa de um evento terminal.
 
 **AssistantConfirmation**
-- Registro de idempotência da confirmação: `id`, `conversationId` único, `idempotencyKey` único, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
-- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação. O registro de idempotência não mantém texto conversacional, não depende de FK para a conversa e é retido por 30 dias após conclusão para permitir repetição segura mesmo após a exclusão do histórico.
+- Registro de idempotência da confirmação: `id`, `ownerId` FK para User, `conversationId` opaco e único, `idempotencyKey` único, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
+- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação. O registro de idempotência não mantém texto conversacional nem depende de FK para a conversa; mantém `ownerId` para autorização e é retido por 30 dias após conclusão. Uma repetição consulta a chave pelo proprietário antes de exigir que a conversa ainda exista e retorna a mesma solicitação se a chave e o fingerprint coincidirem.
 
 ### 15.2. Estados e transições
 
@@ -534,7 +534,7 @@ A publicação no BullMQ continuará sujeita à possibilidade de repetição: o 
 
 **Fronteira de autenticação:** a API HTTP valida a sessão stateful, a autorização e a propriedade da conversa antes de persistir a mensagem e o evento Outbox. O Dispatcher e o AI Worker atuam sobre identificadores internos e dados persistidos; não devem transportar cookies, identificadores de sessão ou tokens CSRF do cliente nos jobs, nem reautenticar o usuário como se fossem requisições HTTP. A autorização de acesso do cliente continua sendo aplicada nas operações HTTP e SSE, enquanto os componentes assíncronos devem respeitar os vínculos de propriedade já persistidos e os limites do caso de uso.
 
-**Retry de publicação no BullMQ — decisão aprovada:** cada ciclo de publicação terá até **5 tentativas no total, incluindo a tentativa inicial**. Falhas classificadas como transitórias serão repetidas com backoff exponencial e Full Jitter, usando base de **1 segundo** e teto de **30 segundos** (`random(0, min(30s, 1s × 2^n))`). Falhas `PERMANENT` ou `UNKNOWN` não serão repetidas automaticamente: o evento irá para estado `FAILED`, com registro suficiente para investigação. Se as cinco tentativas transitórias do ciclo forem esgotadas, o evento voltará a `PENDING` e uma nova varredura de recuperação será agendada para **30 segundos depois**. Esse agendamento é uma recuperação pontual de eventos adiados, não polling periódico do Dispatcher; o LISTEN/NOTIFY continua sendo o mecanismo normal de ativação. O limite global é de três ciclos por evento, totalizando no máximo quinze tentativas de publicação. Após o terceiro ciclo sem sucesso transitório, o evento passa a `FAILED`. Não haverá fila dead-letter ou reprocessamento manual por interface na primeira versão; recuperação exigirá intervenção operacional documentada.
+**Retry de publicação no BullMQ — decisão aprovada:** cada ciclo de publicação terá até **5 tentativas no total, incluindo a tentativa inicial**. Falhas classificadas como transitórias serão repetidas com backoff exponencial e Full Jitter, usando base de **1 segundo** e teto de **30 segundos** (`random(0, min(30s, 1s × 2^n))`). Falhas `PERMANENT` ou `UNKNOWN` não serão repetidas automaticamente: o evento irá para estado `FAILED`, com registro suficiente para investigação. Falhas de conexão Redis, indisponibilidade temporária, timeout de rede e estado transitório de carregamento são `TRANSIENT`; credencial inválida, configuração de fila inválida, comando incompatível e payload interno inválido são `PERMANENT`; códigos não reconhecidos são `UNKNOWN`. Ao falhar definitivamente o despacho, a mensagem associada também será marcada `FAILED` e a conversa retornará a `ACTIVE`, permitindo retry explícito com nova geração. Se as cinco tentativas transitórias do ciclo forem esgotadas, o evento voltará a `PENDING` e uma nova varredura de recuperação será agendada para **30 segundos depois**. Esse agendamento é uma recuperação pontual de eventos adiados, não polling periódico do Dispatcher; o LISTEN/NOTIFY continua sendo o mecanismo normal de ativação. O limite global é de três ciclos por evento, totalizando no máximo quinze tentativas de publicação. Após o terceiro ciclo sem sucesso transitório, o evento passa a `FAILED`. Não haverá fila dead-letter ou reprocessamento manual por interface na primeira versão; recuperação exigirá intervenção operacional documentada.
 
 **Identidade e idempotência do job — decisão aprovada:** o `jobId` BullMQ deverá ser estável e derivado do identificador do evento Outbox (`outboxEventId`). A identidade estável reduz jobs duplicados na fila, mas não é garantia suficiente de processamento exactly-once. Antes de iniciar inferência, o AI Worker deverá consultar o estado persistido associado ao evento/mensagem e não repetir uma inferência já concluída. A aquisição do direito de processar e a persistência da resposta/estado concluído deverão ser protegidas contra concorrência e duplicidade; resultado e conclusão deverão ser gravados de forma transacional ou por mecanismo persistente equivalente, com chave idempotente única. Um job repetido após conclusão deverá terminar sem produzir nova resposta nem atualizar novamente o rascunho.
 
@@ -798,6 +798,41 @@ Alternativas:
 
 Decisão aprovada: não adotar RAG, embeddings ou pgvector na primeira versão. O backend fornecerá contexto curado e versionado (categorias, modalidades, campos, limites e regras de coleta) diretamente ao modelo. O assistente não fará busca livre em documentos nem na web. RAG só poderá ser proposto novamente se o volume de conhecimento e a necessidade de recuperação semântica justificarem a complexidade.
 
+### 17.4. Contrato de saída estruturada do modelo
+
+O modelo deverá retornar exclusivamente um objeto JSON validável, sem propriedades adicionais:
+
+```json
+{
+  "reply": "Texto curto apresentado ao cliente",
+  "draftPatch": {
+    "title": "string opcional",
+    "description": "string opcional",
+    "category": "enum opcional",
+    "mode": "enum opcional",
+    "city": "string ou null opcional",
+    "state": "string ou null opcional",
+    "desiredExecutionAt": "data ISO 8601 com offset ou null opcional"
+  },
+  "clarifications": [
+    {
+      "field": "nome do campo permitido",
+      "question": "pergunta objetiva"
+    }
+  ]
+}
+```
+
+- `draftPatch` contém somente campos explicitamente informados ou corrigidos pelo cliente na conversa atual; não representa o rascunho completo.
+- Campo ausente significa não alterar o valor existente. `null` só pode remover um valor quando o cliente tiver solicitado explicitamente a remoção/correção.
+- `category` e `mode` aceitam somente enums do domínio existente. O modelo não cria novas categorias.
+- Datas relativas ou ambíguas devem gerar pergunta de esclarecimento. Quando informada, a data deve ser normalizada para ISO 8601 com offset; não inferir horário ou fuso ausente.
+- O backend aplica o patch sobre a versão atual, valida todos os campos, calcula campos ausentes/ambíguos e decide a prontidão. O modelo não declara o rascunho pronto.
+- Propriedades extras, JSON inválido, tipos incorretos ou valores fora dos enums rejeitam o patch. O texto de resposta pode ser apresentado como falha controlada, mas nenhum dado inválido altera a persistência.
+- Uma saída inválida pode receber uma única tentativa corretiva dentro do limite total de tentativas da seção 21.3. Não há execução de ferramentas nem chamadas de funções do modelo.
+
+O contexto enviado ao modelo contém as instruções fixas, os metadados curados do domínio, o rascunho atual e até as 20 mensagens mais recentes, respeitando o teto de 8.000 tokens. Mensagens anteriores à janela continuam disponíveis na interface, mas não são automaticamente enviadas ao modelo.
+
 ## 18. Segurança, privacidade e confiabilidade — controles aprovados
 
 - Toda conversa pertence a um CLIENT autenticado e ativo.
@@ -881,7 +916,7 @@ Esta seção consolida os detalhes que antes estavam distribuídos como pendênc
 
 Os métodos e caminhos aprovados estão na tabela da seção 14. A allowlist do BFF deverá expor somente essas rotas, métodos e verbos; nenhuma rota será liberada por prefixo genérico. Todas exigem sessão CLIENT ativa; operações mutáveis exigem CSRF e validação de Origin. O retry de mensagem usa nova geração de processamento, e a confirmação multipart usa a chave idempotente persistida.
 
-O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
+O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `409 CONVERSATION_MESSAGE_LIMIT`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
 
 A confirmação multipart reutiliza os mesmos limites e validações de arquivo do endpoint atual de solicitações. O BFF manterá o limite multipart específico já existente; não haverá aumento global do limite de body.
 
@@ -890,7 +925,7 @@ A confirmação multipart reutiliza os mesmos limites e validações de arquivo 
 
 Eventos SSE permitidos: `message.processing`, `message.completed`, `message.failed`, `conversation.updated` e `conversation.closed`. Payload contém somente `conversationId`, `messageId` quando aplicável, `sequence`, `status` e `occurredAt`; nunca contém texto ou dados do rascunho.
 
-- O servidor valida sessão e proprietário antes de registrar a conexão. O navegador não escolhe canal Redis nem recebe credenciais Redis.
+- O servidor valida sessão e proprietário antes de registrar a conexão. O navegador não escolhe canal Redis nem recebe credenciais Redis. Alterações feitas pela API (mensagem aceita, edição manual, abandono ou publicação) publicam o mesmo evento mínimo no Redis após o commit; resultados do worker são publicados somente após persistência.
 - O canal Redis será único e interno para eventos do assistente; a assinatura compartilhada por processo e o distribuidor em memória permanecem conforme 16.1.
 - O servidor envia keep-alive a cada 20 segundos e indica reconexão sugerida de 3 segundos. Ao reconectar, o navegador consulta o estado persistido; não depende de replay Pub/Sub.
 - O cliente mantém no máximo 3 conexões SSE simultâneas por usuário; abrir uma quarta encerra a mais antiga daquele usuário no processo. O limite é proteção simples, não requisito de escala horizontal.
