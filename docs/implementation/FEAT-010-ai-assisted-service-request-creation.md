@@ -2,7 +2,7 @@
 
 - **Estado:** PLANNED
 - **Data:** 2026-12-09
-- **Requisitos/regras:** proposta AI-RF-01 a AI-RF-12 em `docs/14-ai-assistant.md`; regras de criação de solicitações em `docs/02-functional-requirements.md` e contrato implementado em `docs/06-api-guidelines.md`.
+- **Requisitos/regras:** requisitos aprovados AI-RF-01 a AI-RF-12 em `docs/14-ai-assistant.md`; regras de criação de solicitações em `docs/02-functional-requirements.md` e contrato implementado em `docs/06-api-guidelines.md`.
 - **Tasks:** TASK-019 — Especificação funcional e arquitetural (DONE); Tasks de implementação serão definidas separadamente após revisão da decomposição.
 - **Dependências:** FEAT-003 (autenticação e sessão), FEAT-004 (solicitações e propostas), FEAT-008 (shell e experiência autenticada), ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0015 e ADR-0019.
 
