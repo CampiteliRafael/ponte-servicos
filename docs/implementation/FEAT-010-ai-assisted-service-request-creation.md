@@ -3,8 +3,8 @@
 - **Estado:** PLANNED
 - **Data:** 2026-12-09
 - **Requisitos/regras:** proposta AI-RF-01 a AI-RF-12 em `docs/14-ai-assistant.md`; regras de criação de solicitações em `docs/02-functional-requirements.md` e contrato implementado em `docs/06-api-guidelines.md`.
-- **Tasks:** TASK-019 — Especificação funcional e arquitetural (em andamento); Tasks de implementação serão definidas após aprovação da especificação.
-- **Dependências:** FEAT-003 (autenticação e sessão), FEAT-004 (solicitações e propostas), FEAT-008 (shell e experiência autenticada), ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0008, ADR-0009, ADR-0010, ADR-0011 e ADR-0015.
+- **Tasks:** TASK-019 — Especificação funcional e arquitetural (DONE); Tasks de implementação serão definidas separadamente após revisão da decomposição.
+- **Dependências:** FEAT-003 (autenticação e sessão), FEAT-004 (solicitações e propostas), FEAT-008 (shell e experiência autenticada), ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0015 e ADR-0019.
 
 ## Objetivo e escopo
 
@@ -27,7 +27,11 @@ O formulário tradicional de `/requests` continuará disponível e independente 
 
 ## Estado da definição
 
-A especificação inicial está em `docs/14-ai-assistant.md`. O documento contém auditoria do baseline, requisitos propostos, fluxo funcional, contratos candidatos, modelo conceitual, fronteiras arquiteturais, alternativas de inferência, segurança, testes e questões em aberto.
+A definição funcional e arquitetural foi consolidada em `docs/14-ai-assistant.md`, seções 6.3 e 14–21. A TASK-019 foi concluída como entrega documental. A Feature permanece PLANNED porque nenhuma implementação de aplicação foi autorizada ou executada.
+
+As decisões incluem retomada/expiração, contratos HTTP, modelo físico conceitual, concorrência, Transactional Outbox, BullMQ, LISTEN/NOTIFY, retry, idempotência, SSE, adaptação BFF, Ollama, contexto curado, segurança, retenção, observabilidade e critérios de teste. A arquitetura está registrada também na ADR-0019.
+
+Antes de declarar a implementação pronta, permanecem gates de validação: benchmark e licença do modelo, compatibilidade transacional da publicação com o ServiceRequestService atual, streaming SSE no runtime real e execução da matriz de testes.
 
 A auditoria identificou:
 - API NestJS composta atualmente pelo `AppModule`, com controllers e providers dos domínios registrados na composição raiz.
@@ -43,18 +47,18 @@ A auditoria identificou:
 
 ## Critérios de aceite da Feature
 
-- [ ] Escopo e requisitos funcionais revisados e aprovados.
-- [ ] Fluxos de sucesso, esclarecimento, correção, abandono, falha e confirmação documentados.
-- [ ] Contratos HTTP definidos e compatíveis com o padrão atual de API/BFF.
-- [ ] Modelo de persistência, integridade, concorrência e retenção definidos.
-- [ ] Integração com o caso de uso atual de criação descrita sem duplicação de regras.
-- [ ] Estratégia de inferência, latência e indisponibilidade definida com critérios verificáveis.
-- [ ] Necessidade de streaming, filas, RAG e bibliotecas justificada.
-- [ ] Segurança, privacidade, limites de uso e observabilidade definidos.
-- [ ] Matriz de testes convencionais e de avaliação da IA documentada.
-- [ ] Documentos impactados atualizados e consistentes.
-- [ ] ADRs relevantes registradas e aprovadas, quando aplicável.
-- [ ] Implementação decomposta em Tasks após aprovação da definição.
+- [x] Escopo e requisitos funcionais revisados e aprovados.
+- [x] Fluxos de sucesso, esclarecimento, correção, abandono, falha e confirmação documentados.
+- [x] Contratos HTTP definidos e compatíveis com o padrão atual de API/BFF.
+- [x] Modelo de persistência, integridade, concorrência e retenção definidos.
+- [x] Integração com o caso de uso atual de criação descrita sem duplicação de regras.
+- [x] Estratégia de inferência, latência e indisponibilidade definida com critérios verificáveis.
+- [x] Necessidade de streaming, filas, RAG e bibliotecas justificada.
+- [x] Segurança, privacidade, limites de uso e observabilidade definidos.
+- [x] Matriz de testes convencionais e de avaliação da IA documentada.
+- [x] Documentos impactados atualizados e consistentes.
+- [x] ADR relevante registrada e aprovada (ADR-0019).
+- [ ] Implementação decomposta em Tasks específicas antes de iniciar código.
 
 ## Cenários de validação integrada
 
@@ -81,13 +85,13 @@ A auditoria identificou:
 
 - O tempo de inferência pode exceder o timeout atual de 15 segundos do BFF.
 - Desempenho e qualidade do modelo local ainda não foram medidos.
-- A política funcional de retenção está aprovada (24 horas sem interação do cliente e remoção ao abandonar, expirar ou publicar); o mecanismo físico de exclusão, concorrência e retenção de metadados ainda precisa ser definido.
+- A política funcional e o mecanismo técnico de retenção estão definidos nas seções 6.3 e 15.4 da especificação.
 - Anexos não serão enviados durante a conversa; poderão ser adicionados/removidos na revisão do rascunho, reutilizando o fluxo multipart existente.
-- BullMQ está aprovado como transporte dos jobs de inferência por meio da arquitetura Transactional Outbox; detalhes físicos da fila, limites globais de retry e recuperação ainda estão pendentes.
-- RAG/embeddings, LangChain e LangGraph não foram aprovados; a integração direta com Ollama permanece a direção inicial a avaliar.
+- BullMQ está aprovado como transporte dos jobs por Transactional Outbox; topologia, fila isolada, limites de retry e recuperação estão definidos nas seções 16 e 21.
+- RAG/embeddings, LangChain e LangGraph não serão adotados na primeira versão; integração direta com Ollama foi definida.
 
 ## Evidências e pendências
 
 - Especificação: `docs/14-ai-assistant.md`.
 - Branch de documentação: `docs/ai-assistant-conversational-design`.
-- Nenhuma implementação de aplicação, migration ou instalação foi realizada nesta etapa.
+- Nenhuma implementação de aplicação, migration ou instalação foi realizada nesta etapa. A especificação documental está concluída; a Feature permanece PLANNED.
