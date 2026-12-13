@@ -612,9 +612,17 @@ O comportamento do Dispatcher diante de falhas permanentes foi definido para pre
 - **Recuperação:** após corrigir a causa, será necessária uma reinicialização controlada do componente ou do processo. Não haverá, nesta definição, mecanismo de reativação automática em tempo de execução.
 - **Falhas fatais do processo:** problemas que comprometam a integridade do próprio worker poderão justificar o encerramento do processo, independentemente do estado isolado do Dispatcher.
 
-O estado `FAILED` deve ser observável e não pode impedir que AI Worker e o componente de retenção continuem operando de forma independente. A classificação técnica dos códigos/condições de erro, os limites de retry para falhas transitórias e a forma de expor a saúde do componente ainda precisam ser especificados.
+O estado `FAILED` deve ser observável e não pode impedir que AI Worker e o componente de retenção continuem operando de forma independente.
 
-Permanecem pendentes a definição das condições e limites de retry, a classificação técnica dos erros, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
+**Classificação técnica dos erros — direção aprovada:** o Dispatcher deverá classificar as falhas em três categorias, considerando o código/tipo do erro, a fase do ciclo de vida e o contexto da operação, sem depender primariamente do texto da mensagem:
+
+- **`TRANSIENT`:** falha identificada como temporária, para a qual a reconexão automática é apropriada. Aplicar backoff exponencial com Full Jitter, conforme a política já aprovada.
+- **`PERMANENT`:** falha identificada como configuração, autenticação ou protocolo inválido que exige correção antes de nova tentativa. Entrar em `FAILED`, registrar o erro e interromper retries automáticos.
+- **`UNKNOWN`:** falha cuja natureza não pode ser classificada com segurança como transitória ou permanente. Por comportamento conservador, entrar em `FAILED`, registrar contexto suficiente para investigação e não iniciar retries automáticos. A classificação poderá ser revista após análise da causa; a recuperação seguirá o procedimento controlado definido para `FAILED`.
+
+A categoria `UNKNOWN` evita assumir que repetir uma operação desconhecida é seguro ou que a falha é necessariamente permanente. Erros sem código reconhecido ou sem contexto suficiente não devem ser promovidos automaticamente a `TRANSIENT`.
+
+Permanecem pendentes a matriz detalhada de códigos e condições por fase (`connect`, `LISTEN/query`, evento `error` e `end`), critérios para códigos ambíguos dependentes do contexto, condições e limites de retry transitório, coalescing/serialização das notificações, descarte da conexão anterior, shutdown gracioso e observabilidade.
 
 
 ## 17. Estratégia de IA e conhecimento — alternativas
