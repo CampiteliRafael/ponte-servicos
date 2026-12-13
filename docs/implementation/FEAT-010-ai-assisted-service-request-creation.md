@@ -81,9 +81,10 @@ A auditoria identificou:
 
 - O tempo de inferência pode exceder o timeout atual de 15 segundos do BFF.
 - Desempenho e qualidade do modelo local ainda não foram medidos.
-- Política de retenção de conversas e mensagens ainda não foi definida.
-- O suporte a anexos no fluxo conversacional ainda está em discussão.
-- A adoção de RAG, embeddings, LangChain, LangGraph e BullMQ para turnos de IA não está aprovada.
+- A política funcional de retenção está aprovada (24 horas sem interação do cliente e remoção ao abandonar, expirar ou publicar); o mecanismo físico de exclusão, concorrência e retenção de metadados ainda precisa ser definido.
+- Anexos não serão enviados durante a conversa; poderão ser adicionados/removidos na revisão do rascunho, reutilizando o fluxo multipart existente.
+- BullMQ está aprovado como transporte dos jobs de inferência por meio da arquitetura Transactional Outbox; detalhes físicos da fila, limites globais de retry e recuperação ainda estão pendentes.
+- RAG/embeddings, LangChain e LangGraph não foram aprovados; a integração direta com Ollama permanece a direção inicial a avaliar.
 
 ## Evidências e pendências
 
