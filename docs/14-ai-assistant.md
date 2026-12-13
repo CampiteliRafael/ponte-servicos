@@ -667,7 +667,7 @@ Estados de saúde:
 
 Mapeamento inicial:
 
-- `DEGRADED` durante conexão inicial, antes da confirmação de `LISTEN), enquanto a varredura de recuperação estiver em andamento, durante reconexão PostgreSQL, ou quando houver acúmulo de eventos/falhas transitórias de publicação que ainda estejam em recuperação.
+- `DEGRADED` durante conexão inicial, antes da confirmação de `LISTEN`, enquanto a varredura de recuperação estiver em andamento, durante reconexão PostgreSQL, ou quando houver acúmulo de eventos/falhas transitórias de publicação que ainda estejam em recuperação.
 - `HEALTHY` somente após conexão PostgreSQL estabelecida, inscrição `LISTEN` confirmada e varredura de recuperação concluída.
 - `UNHEALTHY` quando o Dispatcher entrar em `FAILED`, inclusive por falha `PERMANENT` ou `UNKNOWN` que exija intervenção.
 - `STOPPED` após encerramento intencional.
