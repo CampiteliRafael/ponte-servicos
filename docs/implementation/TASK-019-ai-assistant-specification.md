@@ -35,7 +35,7 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir a topologia B1: Outbox Dispatcher e AI Worker como componentes independentes no processo worker separado já existente; manter o worker de retenção e isolar a fila de IA.
 - [x] Definir PostgreSQL LISTEN/NOTIFY como mecanismo exclusivo de ativação do Outbox Dispatcher, sem polling periódico; manter varreduras de recuperação na inicialização e após reconexões.
 - [ ] Detalhar modelo físico, claim/concorrência, retries, jobId estável, idempotência, ordenação por conversa, expiração e recuperação do Outbox.
-- [ ] Detalhar ciclo de vida da conexão dedicada LISTEN, reconexão/backoff, coalescing de notificações, shutdown e observabilidade.
+- [x] Definir a coordenação de reconexões do listener PostgreSQL com máquina de estados e single-flight, impedindo tentativas concorrentes e reconexão após início do shutdown.\n- [ ] Detalhar política de backoff/jitter, limites e condições de retry, falhas permanentes, coalescing de notificações, descarte de conexões antigas, shutdown gracioso e observabilidade.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
 - [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
@@ -99,3 +99,10 @@ A autenticação stateful permanece na fronteira HTTP: a API valida sessão, aut
 Foi aprovada a utilização de PostgreSQL LISTEN/NOTIFY como mecanismo exclusivo de ativação do Outbox Dispatcher, sem polling periódico enquanto a conexão estiver saudável. O Dispatcher utilizará conexão PostgreSQL dedicada para LISTEN e Prisma para consultar/reservar os registros persistidos. A notificação será apenas um sinal; o Outbox permanece como fonte durável da intenção de processamento.
 
 Para recuperar notificações perdidas, haverá varredura do Outbox na inicialização e após reconexão. Em ambos os casos, a inscrição LISTEN deverá ser confirmada antes da consulta de recuperação. O polling de fallback previsto para SSE no navegador é independente desta decisão e permanece inalterado. Os detalhes de reconexão, backoff, coalescing, shutdown e observabilidade continuam pendentes de especificação.
+
+
+### Atualização da definição — coordenação de reconexões do listener PostgreSQL
+
+Foi aprovada a combinação de máquina de estados e single-flight para o ciclo de vida do listener dedicado. A máquina distingue `STOPPED`, `CONNECTING`, `CONNECTED`, `RECONNECTING` e `STOPPING`; `CONNECTED` exige confirmação do `LISTEN`. Chamadas concorrentes de reconexão devem compartilhar a mesma Promise, e o encerramento impede o início de novas tentativas. A implementação também deverá impedir que callbacks de uma conexão antiga alterem o estado da conexão vigente.
+
+Permanecem pendentes a política de backoff/jitter, limites e condições de retry, tratamento de falhas permanentes, coalescing, descarte de conexões antigas, shutdown gracioso e observabilidade. Detalhamento em `docs/14-ai-assistant.md`, seção 16.5.
