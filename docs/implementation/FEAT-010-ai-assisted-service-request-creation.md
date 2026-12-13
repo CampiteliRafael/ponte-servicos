@@ -3,7 +3,16 @@
 - **Estado:** PLANNED
 - **Data:** 2026-12-09
 - **Requisitos/regras:** requisitos aprovados AI-RF-01 a AI-RF-12 em `docs/14-ai-assistant.md`; regras de criação de solicitações em `docs/02-functional-requirements.md` e contrato implementado em `docs/06-api-guidelines.md`.
-- **Tasks:** TASK-019 — Especificação funcional e arquitetural (DONE); Tasks de implementação serão definidas separadamente após revisão da decomposição.
+- **Tasks:** TASK-019 (DONE); TASK-020 a TASK-028 (PLANNED).
+  - [TASK-020 — Validação técnica dos gates do assistente](./TASK-020-ai-assistant-technical-validation.md) — PLANNED.
+  - [TASK-021 — Persistência conversacional e ciclo de vida](./TASK-021-ai-assistant-persistence-and-retention.md) — PLANNED.
+  - [TASK-022 — API de conversas, mensagens e rascunhos](./TASK-022-ai-assistant-conversation-api.md) — PLANNED.
+  - [TASK-023 — Transactional Outbox, Dispatcher e infraestrutura do AI Worker](./TASK-023-ai-assistant-outbox-and-worker.md) — PLANNED.
+  - [TASK-024 — Adaptador Ollama e processamento de inferência](./TASK-024-ai-assistant-ollama-inference.md) — PLANNED.
+  - [TASK-025 — Eventos SSE, Redis Pub/Sub e adaptação do BFF](./TASK-025-ai-assistant-sse-and-bff.md) — PLANNED.
+  - [TASK-026 — Interface conversacional e revisão do rascunho](./TASK-026-ai-assistant-web-experience.md) — PLANNED.
+  - [TASK-027 — Confirmação idempotente e publicação da solicitação](./TASK-027-ai-assistant-confirmation-and-publication.md) — PLANNED.
+  - [TASK-028 — Validação integrada, segurança e liberação da FEAT-010](./TASK-028-ai-assistant-integrated-validation.md) — PLANNED.
 - **Dependências:** FEAT-003 (autenticação e sessão), FEAT-004 (solicitações e propostas), FEAT-008 (shell e experiência autenticada), ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0015 e ADR-0019.
 
 ## Objetivo e escopo
@@ -27,7 +36,7 @@ O formulário tradicional de `/requests` continuará disponível e independente 
 
 ## Estado da definição
 
-A definição funcional e arquitetural foi consolidada em `docs/14-ai-assistant.md`, seções 6.3 e 14–21. A TASK-019 foi concluída como entrega documental. A Feature permanece PLANNED porque nenhuma implementação de aplicação foi autorizada ou executada.
+A definição funcional e arquitetural foi consolidada em `docs/14-ai-assistant.md`, seções 6.3 e 14–21. A TASK-019 foi concluída como entrega documental e a implementação foi decomposta nas TASK-020 a TASK-028. A Feature permanece PLANNED porque nenhuma implementação de aplicação foi autorizada ou executada.
 
 As decisões incluem retomada/expiração, contratos HTTP, modelo físico conceitual, concorrência, Transactional Outbox, BullMQ, LISTEN/NOTIFY, retry, idempotência, SSE, adaptação BFF, Ollama, contexto curado, segurança, retenção, observabilidade e critérios de teste. A arquitetura está registrada também na ADR-0019.
 
@@ -40,10 +49,28 @@ A auditoria identificou:
 - Persistência PostgreSQL/Prisma e processamento assíncrono BullMQ/Redis já aprovados.
 - Nenhuma implementação de conversa, mensagem, rascunho ou integração LLM identificada no baseline consultado.
 
+## Plano de implementação e ordem recomendada
+
+A implementação está decomposta em nove Tasks, além da especificação concluída. A ordem é deliberada para validar riscos antes de criar dependências de produção e para manter persistência, API, processamento, transporte, interface e publicação em limites revisáveis.
+
+| Ordem | Task | Entrega | Dependência principal |
+|---:|---|---|---|
+| 1 | TASK-020 | Gates técnicos: Ollama/modelo, SSE real e fronteira de publicação | TASK-019 |
+| 2 | TASK-021 | Persistência, constraints, idempotência e retenção | TASK-020 |
+| 3 | TASK-022 | API de conversas/mensagens/rascunho e gravação Outbox | TASK-021 |
+| 4 | TASK-023 | Dispatcher, LISTEN/NOTIFY, BullMQ e ciclo de vida do worker | TASK-021, TASK-022 |
+| 5 | TASK-024 | Adaptador Ollama, contexto e saída estruturada | TASK-020, TASK-023 |
+| 6 | TASK-025 | SSE, Redis Pub/Sub e BFF streaming | TASK-020, TASK-022, TASK-023, TASK-024 |
+| 7 | TASK-026 | Interface conversacional e revisão | TASK-022, TASK-024, TASK-025 |
+| 8 | TASK-027 | Confirmação idempotente e publicação via ServiceRequestService | TASK-020, TASK-021, TASK-022, TASK-026 |
+| 9 | TASK-028 | Validação integrada, segurança, avaliação e liberação | TASK-020 a TASK-027 |
+
+As Tasks podem ser implementadas em paralelo somente quando suas dependências estiverem concluídas e seus contratos estiverem estáveis. Não antecipar a UI integrada antes de a API/estados estarem disponíveis; não antecipar a publicação antes da TASK-020 definir a fronteira transacional.
+
 ## Tasks
 
-- [ ] TASK-019 — Especificação funcional e arquitetural integrada — IN_PROGRESS.
-- [ ] Definir Tasks de implementação após aprovação explícita da especificação.
+- [x] TASK-019 — Especificação funcional e arquitetural integrada — DONE.
+- [ ] TASK-020 a TASK-028 — Tasks de implementação — PLANNED.
 
 ## Critérios de aceite da Feature
 
@@ -58,7 +85,7 @@ A auditoria identificou:
 - [x] Matriz de testes convencionais e de avaliação da IA documentada.
 - [x] Documentos impactados atualizados e consistentes.
 - [x] ADR relevante registrada e aprovada (ADR-0019).
-- [ ] Implementação decomposta em Tasks específicas antes de iniciar código.
+- [x] Implementação decomposta em Tasks específicas, com dependências, escopo, critérios de conclusão e testes.
 
 ## Cenários de validação integrada
 
