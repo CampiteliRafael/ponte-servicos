@@ -38,7 +38,8 @@ A Task é documental. Seu resultado deve permitir decompor a Feature em Tasks de
 - [x] Definir a coordenação de reconexões do listener PostgreSQL com máquina de estados e single-flight, impedindo tentativas concorrentes e reconexão após início do shutdown.
 - [x] Definir backoff exponencial com Full Jitter para reconexão do listener PostgreSQL, com base inicial de 1 segundo e limite máximo de 30 segundos.
 - [x] Definir o comportamento diante de falhas permanentes do Dispatcher: entrar em `FAILED`, interromper retries automáticos e aguardar recuperação controlada, sem encerrar os demais componentes do processo worker.
-- [ ] Detalhar condições e limites de retry para falhas transitórias, classificação técnica dos erros, coalescing de notificações, descarte de conexões antigas, shutdown gracioso e observabilidade.
+- [x] Definir as categorias técnicas `TRANSIENT`, `PERMANENT` e `UNKNOWN` e o comportamento operacional de cada uma para o Outbox Dispatcher.
+- [ ] Detalhar a matriz de códigos/condições por fase, critérios para erros ambíguos, condições e limites de retry transitório, coalescing de notificações, descarte de conexões antigas, shutdown gracioso e observabilidade.
 - [x] Definir a direção inicial de inferência: Ollama local com prioridade para modelo gratuito; não depender inicialmente de API hospedada paga.
 - [x] Registrar Docker como ambiente preferencial, mas não obrigatório, para executar Ollama; manter execução nativa como alternativa condicionada aos resultados de compatibilidade e desempenho.
 - [ ] Selecionar e avaliar o modelo local específico, considerando licença/uso comercial, compatibilidade com Ollama, hardware, memória, latência, qualidade em português e saída estruturada.
