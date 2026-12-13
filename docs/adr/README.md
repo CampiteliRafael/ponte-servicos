@@ -55,3 +55,4 @@ Decisões devem ser pequenas, explícitas e atualizadas quando substituídas. Um
 - [ADR-0016 — Atraso progressivo para tentativas inválidas durante penalidade de autenticação](./0016-progressive-invalid-login-response-delay.md) — Accepted.
 - [ADR-0017 — Admissão global de verificações Argon2id](./0017-global-argon2id-admission.md) — Accepted.
 - [ADR-0018 — Versionamento e rotação de chaves HMAC para identificadores de autenticação](./0018-versioned-auth-hmac-identifiers.md) — Accepted.
+- [ADR-0019 — Processamento e inferência do assistente conversacional](./0019-ai-assistant-processing-architecture.md) — Accepted.
