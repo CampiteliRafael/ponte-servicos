@@ -637,6 +637,137 @@ A classificação dos erros será contextual: código/tipo do erro, fase do cicl
 Permanecem pendentes a matriz completa de códigos e condições por fase (`connect`, `LISTEN/query`, eventos `error` e `end`), critérios para outros erros ambíguos, condições e limites de retry transitório, política de descarte da conexão anterior, detalhes do shutdown gracioso e observabilidade.
 
 
+### 16.6. Shutdown gracioso e observabilidade — decisões aprovadas
+
+#### Shutdown gracioso do Outbox Dispatcher
+
+O encerramento do Dispatcher deverá respeitar o ciclo de vida independente dos demais componentes do processo worker:
+
+1. Ao receber o sinal de encerramento, o Dispatcher entra em `STOPPING` e bloqueia novas seleções, novos trabalhos e novas reconexões.
+2. Inicia a drenagem das publicações BullMQ já iniciadas e aguarda as operações em andamento.
+3. O prazo global inicial para drenagem é de **30 segundos**, compartilhado por todas as operações, e não um prazo individual por publicação.
+4. Claims cuja publicação ainda não começou podem ser liberados durante a drenagem, desde que seja possível confirmar que nenhuma publicação foi iniciada e que a liberação ainda pertence à reserva vigente.
+5. Se uma publicação tiver resultado incerto, o evento não será marcado como publicado. O claim não será liberado enquanto a publicação puder continuar em andamento; a lease poderá expirar naturalmente para permitir recuperação.
+6. Ao atingir o prazo, o Dispatcher interrompe a espera, fecha os recursos disponíveis e não prolonga o encerramento do processo. O prazo limita a espera do componente, mas não garante que uma operação externa tenha sido fisicamente interrompida; a implementação deverá usar cancelamento quando suportado e proteger contra callbacks tardios ou atualizações de reservas antigas.
+7. Se PostgreSQL estiver indisponível e não for possível liberar claims durante o shutdown, o encerramento não deverá ser prolongado; a lease permitirá a recuperação posterior.
+8. AI Worker e o componente de retenção mantêm ciclos de vida independentes. O Dispatcher não deverá encerrar prematuramente o processo worker por concluir seu próprio shutdown.
+
+A liberação ou atualização de claim deverá verificar que a reserva ainda pertence ao Dispatcher que executa a operação, por claim token ou mecanismo equivalente de fencing. A escolha física desse mecanismo permanece vinculada à definição do modelo Outbox e ainda precisa ser fechada.
+
+#### Saúde operacional independente
+
+O Outbox Dispatcher terá estado de saúde próprio, separado do estado geral do processo worker e da saúde do AI Worker e do componente de retenção.
+
+Estados de saúde:
+
+- `HEALTHY`: operação normal.
+- `DEGRADED`: o componente ainda pode cumprir sua responsabilidade, mas existe condição temporária ou pendência relevante.
+- `UNHEALTHY`: o Dispatcher não consegue cumprir sua responsabilidade e exige intervenção ou recuperação controlada.
+- `STOPPED`: encerramento intencional.
+
+Mapeamento inicial:
+
+- `DEGRADED` durante conexão inicial, antes da confirmação de `LISTEN), enquanto a varredura de recuperação estiver em andamento, durante reconexão PostgreSQL, ou quando houver acúmulo de eventos/falhas transitórias de publicação que ainda estejam em recuperação.
+- `HEALTHY` somente após conexão PostgreSQL estabelecida, inscrição `LISTEN` confirmada e varredura de recuperação concluída.
+- `UNHEALTHY` quando o Dispatcher entrar em `FAILED`, inclusive por falha `PERMANENT` ou `UNKNOWN` que exija intervenção.
+- `STOPPED` após encerramento intencional.
+
+O estado de saúde é uma interpretação operacional e não substitui a máquina de estados de ciclo de vida (`STOPPED`, `CONNECTING`, `CONNECTED`, `RECONNECTING`, `STOPPING`, `FAILED`). Toda transição de saúde deverá gerar log imediato com timestamp, componente, estado anterior, novo estado e motivo.
+
+#### Métricas iniciais
+
+As métricas aprovadas para a primeira versão são:
+
+| Métrica | Tipo | Semântica |
+|---|---|---|
+| `outbox_pending_count` | Snapshot | Quantidade de eventos ainda não publicados no momento da consulta |
+| `outbox_claimed_count` | Snapshot | Quantidade de eventos atualmente reservados |
+| `outbox_published_total` | Contador | Publicações confirmadas com sucesso desde a inicialização do processo worker |
+| `outbox_publish_failures_total` | Contador | Falhas de publicação desde a inicialização do processo worker |
+| `outbox_expired_leases_total` | Contador | Leases expiradas/recuperadas desde a inicialização do processo worker |
+| `outbox_publish_duration` | Duração agregada | Tempo gasto na publicação de jobs no BullMQ |
+| `outbox_event_publish_lag` | Duração agregada | Tempo entre criação do evento Outbox e confirmação da publicação |
+| `outbox_reconnection_total` | Contador | Reconexões PostgreSQL desde a inicialização do processo worker |
+
+Os snapshots de estado serão consultados no PostgreSQL a cada **30 segundos**. Essa consulta é exclusivamente para observabilidade: não é mecanismo de ativação, processamento ou recuperação da Outbox e não altera a decisão de usar LISTEN/NOTIFY sem polling periódico para o Dispatcher.
+
+Os contadores são mantidos em memória e acumulados desde a inicialização do processo worker; não são persistidos e reiniciam com o processo. Cada execução terá um `workerInstanceId` gerado na inicialização e constante durante aquela execução, incluído nos logs e resumos para distinguir períodos diferentes.
+
+As métricas de duração serão agregadas por janela de resumo de **60 segundos**, com `count`, `avgMs` e `maxMs`. Durações serão expressas em milissegundos; a média será arredondada para duas casas decimais. Não serão armazenados históricos individuais. Quando não houver operações no intervalo, usar `count: 0`, `avgMs: null` e `maxMs: null`. Os acumuladores de duração são reiniciados após cada resumo; contadores totais não.
+
+#### Logs e frequência
+
+A exposição inicial será feita por logs JSON na saída já utilizada pelo Worker (`console`), sem endpoint HTTP dedicado, biblioteca adicional de métricas ou infraestrutura de monitoramento nesta versão.
+
+- Coletar snapshots de estado a cada **30 segundos**.
+- Emitir um resumo JSON a cada **60 segundos**, inclusive durante falhas de coleta.
+- Registrar imediatamente eventos operacionais relevantes, incluindo falhas e recuperações de coleta, reconexões, falhas de publicação, falhas permanentes e toda transição de saúde.
+- Evitar avisos repetitivos para a mesma falha contínua; registrar o primeiro erro, um novo aviso se a natureza do erro mudar e um evento de recuperação quando a coleta voltar a funcionar.
+- O resumo deverá preservar os últimos valores conhecidos quando a coleta estiver falhando e identificar explicitamente a condição de desatualização.
+
+Os logs estruturados deverão incluir, quando aplicável, `timestamp`, `level`, `component` (por exemplo, `outbox-dispatcher`), `event`, `state`, `errorCode`, `durationMs`, `workerInstanceId` e os identificadores de rastreabilidade relevantes: `conversationId`, `messageId`, `outboxEventId`, `jobId` e `correlationId`. O `correlationId` deverá ser propagado entre componentes, não recriado a cada etapa. Não registrar texto integral de mensagens, credenciais, tokens ou outros dados sensíveis.
+
+O resumo de métricas deverá conter `lastSuccessfulCollectionAt) e `metricsStale`. O último timestamp só muda após coleta bem-sucedida. `metricsStale` passa a `true` assim que uma coleta falhar ou ficar pendente além do próximo intervalo por ainda estar em andamento; permanece `true` até uma coleta concluída com sucesso, quando volta a `false`. Não será aplicado limite temporal adicional para ocultar falhas conhecidas.
+
+#### Falhas da própria observabilidade
+
+Falha isolada na coleta de métricas não altera automaticamente a saúde do Dispatcher:
+
+- Registrar `metrics_collection_failed` em nível `warn` na primeira falha.
+- Preservar o último snapshot válido e marcá-lo como desatualizado.
+- Tentar novamente no próximo ciclo; não repetir o mesmo aviso a cada intervalo.
+- Se a natureza do erro mudar, registrar novo aviso.
+- Ao recuperar, registrar `metrics_collection_recovered` em nível `info`, incluindo a quantidade de falhas consecutivas quando disponível.
+- Uma consulta que ainda esteja em andamento no próximo intervalo não gera uma segunda coleta concorrente. Preservar o snapshot, marcar como desatualizado e registrar `metrics_collection_slow` sem repetição contínua.
+- Snapshots inválidos ou incompletos não substituem o último snapshot válido. Contagens negativas/inválidas invalidam a coleta; duração negativa ou não numérica não é contabilizada.
+- Falhas ao emitir logs/resumos não interrompem o Dispatcher. Não haverá fila própria nem retry complexo para logs.
+
+A coleta de métricas em andamento participa do shutdown: não iniciar novas coletas após `STOPPING`; aguardar a atual dentro do prazo global de 30 segundos; não prolongar o encerramento por causa da observabilidade; e não atualizar o snapshot com resultado não confirmado após o prazo.
+
+Durante o encerramento controlado, emitir um último resumo com motivo `shutdown`, sem aguardar nova consulta ao PostgreSQL. Incluir últimos snapshots conhecidos, `metricsStale`, `lastSuccessfulCollectionAt`, contadores acumulados e operações de duração concluídas desde o resumo anterior. Operações ainda não concluídas ficam fora das métricas finais.
+
+#### Estrutura do resumo
+
+O resumo será um único evento JSON com campos agrupados por responsabilidade. Estrutura ilustrativa (valores fictícios):
+
+```json
+{
+  "timestamp": "2026-12-13T12:00:00.000Z",
+  "level": "info",
+  "component": "outbox-dispatcher",
+  "event": "metrics_summary",
+  "workerInstanceId": "instance-id",
+  "healthStatus": "HEALTHY",
+  "metricsStale": false,
+  "lastSuccessfulCollectionAt": "2026-12-13T11:59:30.000Z",
+  "snapshot": {
+    "outbox_pending_count": 12,
+    "outbox_claimed_count": 3
+  },
+  "counters": {
+    "outbox_published_total": 150,
+    "outbox_publish_failures_total": 2,
+    "outbox_expired_leases_total": 1,
+    "outbox_reconnection_total": 1
+  },
+  "durations": {
+    "outbox_publish_duration": {
+      "count": 10,
+      "avgMs": 42.35,
+      "maxMs": 120
+    },
+    "outbox_event_publish_lag": {
+      "count": 10,
+      "avgMs": 85.4,
+      "maxMs": 210
+    }
+  }
+}
+```
+
+A implementação deverá manter o formato consistente e incluir `correlationId` e demais identificadores somente quando aplicáveis. O exemplo não é contrato de API nem exige endpoint de métricas.
+
+
 ## 17. Estratégia de IA e conhecimento — alternativas
 
 ### 17.1. Inferência
