@@ -600,7 +600,9 @@ O mecanismo **single-flight** deverá garantir que vários sinais de falha receb
 
 A coordenação deverá também respeitar o encerramento: quando o Dispatcher entrar em `STOPPING`, falhas tardias da conexão não poderão iniciar novas reconexões. A implementação deverá proteger a conexão atual contra callbacks atrasados de uma conexão anterior e garantir que apenas a conexão vigente possa alterar o estado do listener.
 
-Esta decisão define o comportamento de coordenação, não o código ou a implementação final da máquina de estados. Permanecem pendentes a política de backoff/jitter, limites e condições de retry, tratamento de falhas permanentes, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
+Esta decisão define o comportamento de coordenação, não o código ou a implementação final da máquina de estados. Foi aprovada a política de reconexão com **backoff exponencial e Full Jitter**, usando base inicial de **1 segundo** e limite máximo de **30 segundos**. Em cada tentativa, o tempo de espera será sorteado uniformemente entre zero e o limite calculado para aquela tentativa: `random(0, min(30s, 1s × 2^n))`, considerando `n` como o número de falhas consecutivas anteriores à tentativa. O contador e o cálculo exato deverão ser implementados de forma consistente e testável.
+
+Permanecem pendentes a definição das condições e limites de retry, tratamento de falhas permanentes, coalescing/serialização das notificações, detalhes de descarte da conexão anterior, shutdown gracioso e observabilidade.
 
 
 ## 17. Estratégia de IA e conhecimento — alternativas
