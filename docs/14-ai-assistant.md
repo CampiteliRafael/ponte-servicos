@@ -312,7 +312,7 @@ A confirmação não deve ser executada por tool call do modelo. É uma ação e
 
 Os caminhos abaixo representam o contrato aprovado para implementação futura; não são endpoints existentes até que a implementação seja concluída.
 
-| Método | Caminho candidato | Finalidade | Acesso |
+| Método | Caminho planejado | Finalidade | Acesso |
 |---|---|---|---|
 | POST | `/api/v1/assistant/conversations` | Criar conversa | CLIENT + sessão + CSRF |
 | GET | `/api/v1/assistant/conversations` | Listar até 20 conversas ativas próprias | CLIENT + sessão |
@@ -538,13 +538,9 @@ A publicação no BullMQ continuará sujeita à possibilidade de repetição: o 
 
 Parâmetros complementares aprovados para a primeira versão:
 - Lote máximo de 10 eventos por varredura; uma única varredura ativa por processo, com coalescing de sinais recebidos durante a execução.
-- O evento Outbox contém somente `eventType`, `conversationId` e `messageId`; os dados completos são recuperados do PostgreSQL.
-- Cada evento possui até 3 ciclos globais, com até 5 tentativas por ciclo. Após esgotar um ciclo transitório, retorna a `PENDING` com `availableAt` 30 segundos à frente; após o terceiro ciclo, fica `FAILED`.
-- Erro `PERMANENT` ou `UNKNOWN` encerra o despacho imediatamente em `FAILED`; erro transitório aplica Full Jitter já definido.
-- `jobId` estável derivado de `outboxEventId`; o AI Worker verifica o estado persistido da mensagem antes de processar e grava resposta/conclusão de forma idempotente.
-- A fila de IA será separada da fila de retenção, com concorrência inicial 1 para respeitar o processamento local por CPU.
+- O evento Outbox contém somente `eventType`, `conversationId`, `messageId` e `processingGeneration`; os dados completos são recuperados do PostgreSQL.
+- A fila de IA é separada da fila de retenção e inicia com concorrência 1 para respeitar a inferência local por CPU.
 - Se a conversa estiver encerrada/expirada ou a mensagem não existir mais quando o job for consumido, o job será concluído sem inferência e sem recriar os dados.
-- A ordenação é garantida na entrada: uma mensagem em processamento por conversa. Não haverá paralelismo de mensagens dentro da mesma conversa.
 - Eventos terminais serão removidos conforme a retenção definida na seção 15.4.
 
 A política de classificação contextual do listener PostgreSQL permanece na seção 16.5. A matriz específica de erros de publicação BullMQ e de inferência está consolidada na seção 21; erros não reconhecidos são tratados conservadoramente como `UNKNOWN`.
@@ -901,27 +897,25 @@ Eventos SSE permitidos: `message.processing`, `message.completed`, `message.fail
 
 ### 21.3. Política de inferência e recuperação
 
-- Concorrência inicial do AI Worker: 1 job por vez, isolada da fila de retenção.
 - Timeout por chamada Ollama: 120 segundos. Não haverá cancelamento de inferência acionado pelo usuário na primeira versão; abandonar/expirar impede persistência do resultado, mesmo se a chamada local terminar.
 - Cada execução de inferência terá até 3 tentativas totais, incluindo a inicial. Somente falhas transitórias (indisponibilidade/conexão interrompida/timeout) serão repetidas, com backoff Full Jitter base 1 segundo e teto 10 segundos. Erro de configuração ou modelo inexistente é permanente; resposta inválida após parsing/validação é falha de saída, não retry infinito. Uma única repetição corretiva do prompt/schema poderá ocorrer dentro do limite total de 3 tentativas.
 - Esgotadas as tentativas, mensagem fica `FAILED`, conversa retorna a `ACTIVE`, o rascunho previamente válido é preservado e o cliente pode solicitar retry explícito. Não se perde a mensagem original do cliente.
 - A idempotência persistente usa `outboxEventId`/`messageId`: antes de inferir, o worker consulta se a mensagem já foi concluída; resultado e atualização do rascunho são gravados uma única vez, em transação e com controle de versão. Um job duplicado após conclusão termina sem gerar nova resposta.
 - Mensagens são processadas em ordem por conversa e uma por vez. Jobs fora de ordem ou relativos a conversa encerrada são descartados com log operacional sem conteúdo.
-- A fila BullMQ terá até 3 ciclos de despacho por evento, até 5 tentativas por ciclo e máximo de 15 tentativas; falha terminal vai para `FAILED`. Não haverá dead-letter queue adicional nem painel de reprocessamento na primeira versão.
 
-### 21.4. Outbox, claims e recuperação
+### 21.4. Referências operacionais
 
-Os detalhes de entidades, estados, lotes, leases, claims, tentativas, recuperação e retenção estão definidos nas seções 15.1–15.4 e 16.2–16.6. A Outbox é fonte durável; LISTEN/NOTIFY apenas ativa o Dispatcher; BullMQ transporta jobs; Redis Pub/Sub notifica SSE. Esses mecanismos têm finalidades distintas e não devem ser tratados como uma única fila ou canal.
-
-
-### 21.5. Segurança, limites e dados
-
-Os controles de autorização, privacidade, limites de uso, prompt injection, minimização, logs e confirmação estão definidos na seção 18. Retenção e exclusão estão nas seções 6.3 e 15.4. Nenhum controle depende de confiança na saída do modelo.
+A definição da Outbox e dos mecanismos de fila/notificação está nas seções 15.1–15.4 e 16.2–16.6. Outbox, LISTEN/NOTIFY, BullMQ e Redis Pub/Sub têm responsabilidades distintas.
 
 
-### 21.6. Modelo, dependências e conhecimento
+### 21.5. Referências de segurança e retenção
 
-A escolha do Ollama, Qwen3 4B como baseline de avaliação, integração HTTP direta e ausência de RAG/embeddings/frameworks adicionais estão definidas na seção 17. A aprovação final do modelo depende dos gates objetivos da seção 19.
+Os controles de autorização, privacidade, limites de uso, prompt injection, minimização, logs e confirmação estão definidos na seção 18. Retenção e exclusão estão nas seções 6.3 e 15.4.
+
+
+### 21.6. Referências de modelo e conhecimento
+
+A estratégia de Ollama, baseline Qwen3 4B, integração HTTP direta e ausência de RAG/embeddings/frameworks adicionais está definida na seção 17. A liberação do modelo depende dos gates objetivos da seção 19.
 
 
 ### 21.7. Gates de implementação e pontos de validação
