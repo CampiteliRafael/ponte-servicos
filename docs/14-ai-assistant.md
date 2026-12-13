@@ -117,7 +117,7 @@ A exclusão deve abranger mensagens, rascunhos e demais dados exclusivos da conv
 
 - O cliente poderá manter várias conversas ativas, listá-las e retomar qualquer conversa própria ainda ativa. A listagem será ordenada por `updatedAt` decrescente; não haverá paginação na primeira versão, mas a resposta será limitada às 20 conversas mais recentes. Conversas encerradas não poderão ser retomadas.
 - A atividade que renova a expiração é uma mensagem válida do cliente ou uma alteração explícita do rascunho. Abrir, listar ou consultar uma conversa não renova o prazo. A confirmação/abandono encerra a conversa.
-- Cada conversa terá `expiresAt` persistido, calculado a partir da última atividade válida do cliente. O prazo é de 24 horas. A API também verificará `expiresAt` antes de qualquer leitura ou mutação, sem depender exclusivamente do job de limpeza.
+- Cada conversa terá `expiresAt` persistido, calculado a partir da última atividade válida do cliente. O prazo é de 24 horas. A API também verificará `expiresAt` antes de qualquer leitura ou mutação, sem depender exclusivamente do job de limpeza. O GET de conversa retorna no máximo 100 mensagens (50 USER + até 50 ASSISTANT); não há paginação na primeira versão.
 - A limpeza será incorporada ao componente de retenção já executado no processo worker existente. A varredura ocorrerá a cada 5 minutos. O processo marcará a conversa como expirada e removerá, em transação, mensagens, rascunho e dados conversacionais associados. Não será criado um novo serviço ou processo.
 - Expiração, envio de mensagem, edição e confirmação serão serializados por bloqueio/atualização condicional da conversa e verificação de estado/versão. Se a expiração vencer a disputa, a operação será rejeitada; se uma operação válida renovar `expiresAt` primeiro, a limpeza deverá reavaliar o prazo antes de excluir.
 - Se uma inferência terminar depois de a conversa expirar ou encerrar, o worker descartará o resultado sem recriar dados nem alterar a conversa.
@@ -349,7 +349,7 @@ Decisões finais de processamento e notificação:
 
 - A API persiste a mensagem e o evento Outbox e responde `202 Accepted` com `conversationId`, `messageId`, `sequence` e estado `PENDING`. A inferência nunca será executada dentro da requisição HTTP.
 - O processamento será sequencial por conversa: somente uma mensagem poderá estar em `PENDING`/`PROCESSING` por vez. Uma nova mensagem durante processamento será rejeitada com `409 CONVERSATION_BUSY`; a interface deverá aguardar a conclusão. Não haverá fila de mensagens do usuário na primeira versão.
-- O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada. Uma chave diferente enquanto houver mensagem em processamento receberá conflito. A conversa aceita no máximo 50 mensagens USER; após isso retorna `409 CONVERSATION_MESSAGE_LIMIT`.
+- O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada se o fingerprint do conteúdo for igual; se a mesma chave for reutilizada com corpo diferente, retorna `409 IDEMPOTENCY_KEY_REUSED`. Uma chave diferente enquanto houver mensagem em processamento receberá conflito. A conversa aceita no máximo 50 mensagens USER; após isso retorna `409 CONVERSATION_MESSAGE_LIMIT`.
 - SSE será o canal primário de notificação de estado. O evento não transportará conteúdo da mensagem nem resposta do modelo; após recebê-lo, o navegador consultará a API. Polling de fallback ocorrerá a cada 3 segundos enquanto houver processamento ativo.
 - A política de retry da inferência, cancelamento e recuperação está definida na seção 21.3. A política de retry de publicação Outbox→BullMQ está definida na seção 16.3.
 - O worker persistirá o resultado antes da notificação Redis Pub/Sub. Perda ou duplicidade de notificação não altera a fonte de verdade PostgreSQL.
@@ -364,12 +364,12 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 ### 15.1. Entidades
 
 **AssistantConversation**
-- `id` UUID; `ownerId` FK para User; `status`; `createdAt`; `updatedAt`; `lastActivityAt`; `expiresAt`; `publishedServiceRequestId` opcional e único.
+- `id` UUID; `ownerId` FK para User; `status`; `createdAt`; `updatedAt`; `lastActivityAt`; `expiresAt`; 
 - Índices: `(ownerId, status, updatedAt)` e `expiresAt`.
 - Todas as consultas incluem `ownerId` no filtro; UUID não substitui autorização.
 
 **AssistantMessage**
-- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `processingGeneration` inteiro crescente; `inReplyToMessageId` opcional e único para vincular a resposta do assistente à mensagem do cliente; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
+- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `requestFingerprint`; `processingGeneration` inteiro crescente; `processingOutboxEventId` opcional; `inReplyToMessageId` opcional e único para vincular a resposta do assistente à mensagem do cliente; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
 - Constraints: único `(conversationId, sequence)`; único `(conversationId, clientRequestId)` quando clientRequestId não for nulo. Cada retry explícito incrementa `processingGeneration` e cria novo evento Outbox para a mesma mensagem.
 - O texto integral só existe na tabela enquanto a conversa estiver ativa. Limite de 50 mensagens USER por conversa; a resposta do assistente não conta para esse limite. O limite total de contexto é independente e está na seção 18.
 
@@ -385,20 +385,22 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 - As referências de IDs do Outbox são identificadores operacionais; a limpeza de conversa não deve depender de manter mensagens por causa de um evento terminal.
 
 **AssistantConfirmation**
-- Registro de idempotência da confirmação: `id`, `ownerId` FK para User, `conversationId` opaco e único, `idempotencyKey` único, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
-- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação. O registro de idempotência não mantém texto conversacional nem depende de FK para a conversa; mantém `ownerId` para autorização e é retido por 30 dias após conclusão. Uma repetição consulta a chave pelo proprietário antes de exigir que a conversa ainda exista e retorna a mesma solicitação se a chave e o fingerprint coincidirem.
+- Registro de idempotência da confirmação: `id`, `ownerId` FK para User, `conversationId` opaco e único, `idempotencyKey` único, `requestFingerprint`, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
+- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação. O registro de idempotência não mantém texto conversacional nem depende de FK para a conversa; mantém `ownerId` para autorização e é retido por 30 dias após conclusão. Uma repetição consulta a chave pelo proprietário antes de exigir que a conversa ainda exista e retorna a mesma solicitação se a chave e o fingerprint coincidirem; se a chave for reutilizada com conteúdo/anexos diferentes, retorna `409 IDEMPOTENCY_KEY_REUSED`.
 
 ### 15.2. Estados e transições
 
 Conversa:
 - `ACTIVE`: recebe mensagens e alterações manuais.
-- `PROCESSING`: existe uma mensagem em processamento; nenhuma outra mensagem pode ser aceita.
+- `PROCESSING`: existe uma mensagem em processamento; nenhuma outra mensagem ou edição manual do rascunho pode ser aceita.
 - `READY_FOR_REVIEW`: rascunho completo segundo validação determinística do backend.
-- `PUBLISHED`: solicitação criada e vinculada.
-- `ABANDONED`: encerrada voluntariamente.
-- `EXPIRED`: prazo de inatividade atingido.
+- `PUBLISHED`: solicitação criada; a conversa e seu conteúdo são removidos após a confirmação persistida.
+- `ABANDONED`: encerrada voluntariamente e removida.
+- `EXPIRED`: prazo de inatividade atingido e dados removidos.
 
-Não haverá estado genérico `FAILED` na conversa: falhas de inferência pertencem à mensagem e permitem retomar a conversa.
+Transições: `ACTIVE` → `PROCESSING` ao aceitar mensagem; `PROCESSING` → `ACTIVE` quando faltarem dados ou ocorrer falha; `PROCESSING` → `READY_FOR_REVIEW` quando o backend validar todos os campos; `READY_FOR_REVIEW` → `ACTIVE` ou permanece `READY_FOR_REVIEW` após edição manual, conforme a validação; `READY_FOR_REVIEW` → `PUBLISHED` após confirmação; `ACTIVE`/`READY_FOR_REVIEW` → `ABANDONED` ou `EXPIRED` antes da exclusão.
+
+Não haverá estado genérico `FAILED` na conversa: falhas de inferência pertencem à mensagem e permitem retomar a conversa. `ABANDONED`, `EXPIRED` e `PUBLISHED` são estados terminais transitórios antes da exclusão física da conversa; não será mantido tombstone conversacional.
 
 Mensagem:
 - `PENDING` → `PROCESSING` → `COMPLETED` ou `FAILED`.
@@ -410,15 +412,15 @@ Rascunho:
 - A confirmação não altera o rascunho para um estado que duplique o estado da conversa; a conversa e a confirmação registram a publicação.
 
 Outbox:
-- `PENDING` → `CLAIMED` → `PUBLISHED`; falha permanente ou esgotamento do limite global → `FAILED`.
+- `PENDING` → `CLAIMED` → `PUBLISHED`; falha permanente ou esgotamento do limite global → `FAILED`; conversa encerrada antes do despacho → `CANCELLED`.
 - Claims expirados podem ser retomados por nova reserva com novo token.
-- `PUBLISHED` significa que BullMQ aceitou o job, não que a inferência terminou.
+- `PUBLISHED` significa que BullMQ aceitou o job, não que a inferência terminou. `CANCELLED` indica que a conversa foi encerrada antes do despacho.
 
 ### 15.3. Concorrência e integridade
 
 - A alocação de `sequence`, a criação da mensagem e do evento Outbox ocorrem na mesma transação, com bloqueio/atualização condicional da conversa.
 - A edição manual do rascunho usa controle otimista por `version`; versão desatualizada recebe `409 DRAFT_VERSION_CONFLICT`.
-- A confirmação verifica proprietário, estado, versão e hash atual do rascunho dentro da operação de publicação.
+- A confirmação verifica proprietário, estado, versão e hash atual do rascunho dentro da operação de publicação. A mesma chave idempotente com fingerprint diferente é rejeitada; a mesma chave/fingerprint retorna o resultado já criado.
 - Constraints únicas no banco são a última barreira contra duplicidade; verificações somente em memória não são suficientes.
 - A transação da confirmação deverá garantir uma única solicitação por conversa. A implementação deverá adaptar a fronteira transacional de `ServiceRequestService.create` para permitir que a criação da solicitação e o registro idempotente da confirmação sejam confirmados juntos, preservando uma única implementação das regras de negócio. Se a inspeção do serviço revelar efeitos externos não transacionais, eles deverão ocorrer após o commit e ser protegidos por idempotência própria.
 
@@ -542,8 +544,8 @@ Parâmetros complementares aprovados para a primeira versão:
 - Lote máximo de 10 eventos por varredura; uma única varredura ativa por processo, com coalescing de sinais recebidos durante a execução.
 - O evento Outbox contém somente `eventType`, `conversationId`, `messageId` e `processingGeneration`; os dados completos são recuperados do PostgreSQL.
 - A fila de IA é separada da fila de retenção e inicia com concorrência 1 para respeitar a inferência local por CPU.
-- Se a conversa estiver encerrada/expirada ou a mensagem não existir mais quando o job for consumido, o job será concluído sem inferência e sem recriar os dados.
-- Eventos terminais serão removidos conforme a retenção definida na seção 15.4.
+- Se a conversa estiver encerrada/expirada ou a mensagem não existir mais quando o job for consumido, o job será concluído sem inferência e sem recriar os dados. Se ainda estiver na Outbox, o evento será marcado `CANCELLED`.
+- Eventos terminais serão removidos conforme a retenção definida na seção 15.4. Eventos `PENDING`/`CLAIMED` de conversas encerradas serão marcados `CANCELLED` antes de serem limpos.
 
 A política de classificação contextual do listener PostgreSQL permanece na seção 16.5. A matriz específica de erros de publicação BullMQ e de inferência está consolidada na seção 21; erros não reconhecidos são tratados conservadoramente como `UNKNOWN`.
 
@@ -564,6 +566,7 @@ A direção de integração é:
 1. Na inicialização do processo, estabelecer a conexão dedicada e confirmar o registro de `LISTEN`; em seguida, consultar o Outbox para recuperar eventos pendentes.
 2. Após uma desconexão, criar uma nova instância de conexão, restabelecer o `LISTEN` e, somente depois de confirmar a inscrição, consultar o Outbox para recuperar eventos cujas notificações possam ter sido perdidas.
 3. Enquanto a conexão estiver saudável, novas varreduras serão acionadas por notificações, sem temporizador de polling periódico.
+4. Quando existirem eventos com `availableAt` futuro ou claims com lease ativa, o Dispatcher agenda somente um timer de disparo único para o instante mais próximo (`availableAt` ou `leaseExpiresAt`). Ao disparar, executa uma varredura e agenda o próximo timer necessário. O timer não consulta o banco em intervalos fixos e é cancelado no shutdown.
 
 Registrar o `LISTEN` antes da varredura de recuperação evita uma janela de corrida: eventos anteriores à inscrição serão encontrados pela consulta; eventos confirmados depois da inscrição poderão também gerar notificações. Um mesmo evento poderá ser encontrado pela varredura e por uma notificação próxima no tempo, portanto os mecanismos de claim, lease e idempotência definidos na seção 16.3 continuam obrigatórios.
 
@@ -916,9 +919,9 @@ Esta seção consolida os detalhes que antes estavam distribuídos como pendênc
 
 Os métodos e caminhos aprovados estão na tabela da seção 14. A allowlist do BFF deverá expor somente essas rotas, métodos e verbos; nenhuma rota será liberada por prefixo genérico. Todas exigem sessão CLIENT ativa; operações mutáveis exigem CSRF e validação de Origin. O retry de mensagem usa nova geração de processamento, e a confirmação multipart usa a chave idempotente persistida.
 
-O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `409 CONVERSATION_MESSAGE_LIMIT`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
+O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `409 CONVERSATION_MESSAGE_LIMIT`, `409 IDEMPOTENCY_KEY_REUSED`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
 
-A confirmação multipart reutiliza os mesmos limites e validações de arquivo do endpoint atual de solicitações. O BFF manterá o limite multipart específico já existente; não haverá aumento global do limite de body.
+A confirmação multipart reutiliza os mesmos limites e validações de arquivo do endpoint atual de solicitações. O fingerprint inclui hash canônico do rascunho e hashes dos anexos na ordem recebida; o conteúdo dos arquivos não é duplicado na tabela de idempotência. O BFF manterá o limite multipart específico já existente; não haverá aumento global do limite de body.
 
 
 ### 21.2. SSE e adaptação do BFF
@@ -934,10 +937,10 @@ Eventos SSE permitidos: `message.processing`, `message.completed`, `message.fail
 
 ### 21.3. Política de inferência e recuperação
 
-- Timeout por chamada Ollama: 120 segundos. Não haverá cancelamento de inferência acionado pelo usuário na primeira versão; abandonar/expirar impede persistência do resultado, mesmo se a chamada local terminar.
+- Timeout por chamada Ollama: 120 segundos. O lock do job BullMQ será configurado para 150 segundos, superior ao timeout da inferência, mantendo a recuperação de jobs abandonados pelo mecanismo de stalled jobs do BullMQ. Não haverá cancelamento de inferência acionado pelo usuário na primeira versão; abandonar/expirar impede persistência do resultado, mesmo se a chamada local terminar.
 - Cada execução de inferência terá até 3 tentativas totais, incluindo a inicial. Somente falhas transitórias (indisponibilidade/conexão interrompida/timeout) serão repetidas, com backoff Full Jitter base 1 segundo e teto 10 segundos. Erro de configuração ou modelo inexistente é permanente; resposta inválida após parsing/validação é falha de saída, não retry infinito. Uma única repetição corretiva do prompt/schema poderá ocorrer dentro do limite total de 3 tentativas.
 - Esgotadas as tentativas, mensagem fica `FAILED`, conversa retorna a `ACTIVE`, o rascunho previamente válido é preservado e o cliente pode solicitar retry explícito. Não se perde a mensagem original do cliente.
-- A idempotência persistente usa `outboxEventId`/`messageId`: antes de inferir, o worker consulta se a mensagem já foi concluída; resultado e atualização do rascunho são gravados uma única vez, em transação e com controle de versão. Um job duplicado após conclusão termina sem gerar nova resposta.
+- A idempotência persistente usa `outboxEventId`/`messageId`/`processingGeneration`: antes de inferir, o worker consulta se a mensagem já foi concluída. A transição para `PROCESSING` registra o `processingOutboxEventId`; um retry do mesmo job pode retomar essa geração, mas outro evento não pode assumir a mensagem. Resultado, resposta ASSISTANT e atualização do rascunho são gravados uma única vez, em transação e com controle de versão. Um job duplicado após conclusão termina sem gerar nova resposta.
 - Mensagens são processadas em ordem por conversa e uma por vez. Jobs fora de ordem ou relativos a conversa encerrada são descartados com log operacional sem conteúdo.
 
 ### 21.4. Referências operacionais
