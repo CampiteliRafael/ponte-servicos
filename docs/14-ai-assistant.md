@@ -553,6 +553,7 @@ A publicação no BullMQ continuará sujeita à possibilidade de repetição: o 
 Permanecem pendentes:
 - Modelo físico do Outbox, payload, índices, estados e política de limpeza.
 - Tamanho do lote e detalhes de serialização/coalescing para evitar varreduras concorrentes.
+- Matriz de classificação dos erros de publicação BullMQ (`TRANSIENT`, `PERMANENT`, `UNKNOWN`) por código e contexto operacional.
 - Limite global de ciclos de retry, dead-letter e procedimento de reprocessamento após falha definitiva.
 - Política de retry específica da inferência no AI Worker, distinta do retry de publicação.
 - Ordenação de mensagens por conversa e comportamento quando uma conversa expirar/for encerrada antes da execução.
