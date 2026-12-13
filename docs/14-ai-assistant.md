@@ -552,11 +552,35 @@ Permanecem pendentes:
 - Estados finais e transições permitidas para eventos.
 - Duração e eventual renovação da lease, e política para recuperar reservas expiradas.
 - Adoção final do claim token ou mecanismo equivalente de fencing/controle de propriedade.
-- Tamanho do lote, frequência de execução e estratégia de polling.
+- Tamanho do lote e estratégia de coalescing/serialização de notificações para evitar varreduras concorrentes.
 - Retry/backoff, limite de tentativas, falha definitiva e recuperação após indisponibilidade do Redis.
 - Identidade estável do job e idempotência no AI Worker.
 - Ordenação de mensagens por conversa e tratamento de conversa expirada/encerrada.
 - Encerramento gracioso e observabilidade do Dispatcher.
+
+
+### 16.4. Ativação do Outbox Dispatcher com PostgreSQL LISTEN/NOTIFY — direção aprovada
+
+Foi aprovada a utilização de **PostgreSQL LISTEN/NOTIFY como mecanismo exclusivo de ativação do Outbox Dispatcher**, sem polling periódico enquanto a conexão estiver saudável. A notificação funciona como um sinal de que pode haver trabalho disponível; ela não transporta o evento de negócio nem substitui o registro durável no Outbox.
+
+A direção de integração é:
+- O Dispatcher mantém uma conexão PostgreSQL dedicada, criada com o driver `pg`, para executar `LISTEN` no canal de notificações do Outbox. A conexão dedicada é necessária porque a inscrição está associada à sessão PostgreSQL; não se deve depender de chamadas comuns do pool do Prisma para manter essa inscrição.
+- O Prisma permanece responsável pelas consultas, transações, seleção/reserva e atualização dos registros Outbox.
+- A API poderá emitir a notificação na mesma transação que grava a mensagem e o evento Outbox. O PostgreSQL só entrega a notificação após o commit da transação.
+- Ao receber uma notificação, o Dispatcher consulta o Outbox para localizar e reservar os eventos pendentes. O payload da notificação não será tratado como fonte de dados de negócio.
+- BullMQ continua responsável pelo transporte dos jobs, e Redis Pub/Sub continua sendo o mecanismo separado de notificação entre AI Worker e servidores HTTP/SSE. Esses dois usos de notificação não devem ser confundidos.
+
+**Recuperação sem polling periódico:** notificações PostgreSQL não são duráveis e podem ser perdidas enquanto o listener estiver desconectado. Para não depender delas como única fonte de verdade, o Dispatcher deverá executar uma varredura de recuperação:
+1. Na inicialização do processo, estabelecer a conexão dedicada e confirmar o registro de `LISTEN`; em seguida, consultar o Outbox para recuperar eventos pendentes.
+2. Após uma desconexão, criar uma nova instância de conexão, restabelecer o `LISTEN` e, somente depois de confirmar a inscrição, consultar o Outbox para recuperar eventos cujas notificações possam ter sido perdidas.
+3. Enquanto a conexão estiver saudável, novas varreduras serão acionadas por notificações, sem temporizador de polling periódico.
+
+Registrar o `LISTEN` antes da varredura de recuperação evita uma janela de corrida: eventos anteriores à inscrição serão encontrados pela consulta; eventos confirmados depois da inscrição poderão também gerar notificações. Um mesmo evento poderá ser encontrado pela varredura e por uma notificação próxima no tempo, portanto os mecanismos de claim, lease e idempotência definidos na seção 16.3 continuam obrigatórios.
+
+A conexão dedicada deverá ter tratamento explícito de erro, encerramento e reconexão, com espera progressiva e limite para evitar tentativas agressivas. Os detalhes de backoff/jitter, serialização ou coalescing de sinais, limites operacionais, shutdown e observabilidade ainda deverão ser especificados antes da implementação.
+
+Essa decisão elimina o polling periódico do **Outbox Dispatcher**. Ela não altera o polling de fallback mencionado na estratégia de SSE da interface, que é um mecanismo separado para o navegador recuperar o estado da conversa quando o canal SSE não estiver disponível.
+
 
 ## 17. Estratégia de IA e conhecimento — alternativas
 
