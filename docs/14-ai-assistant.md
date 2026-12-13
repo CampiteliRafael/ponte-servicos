@@ -622,7 +622,19 @@ O estado `FAILED` deve ser observável e não pode impedir que AI Worker e o com
 
 A categoria `UNKNOWN` evita assumir que repetir uma operação desconhecida é seguro ou que a falha é necessariamente permanente. Erros sem código reconhecido ou sem contexto suficiente não devem ser promovidos automaticamente a `TRANSIENT`.
 
-Permanecem pendentes a matriz detalhada de códigos e condições por fase (`connect`, `LISTEN/query`, evento `error` e `end`), critérios para códigos ambíguos dependentes do contexto, condições e limites de retry transitório, coalescing/serialização das notificações, descarte da conexão anterior, shutdown gracioso e observabilidade.
+**Eventos do cliente `pg.Client` e ativação do Dispatcher — decisões aprovadas:**
+
+- O listener do evento `error` deverá apenas encaminhar a falha ao coordenador do ciclo de vida. Não deverá classificar o erro, alterar diretamente a máquina de estados nem iniciar a reconexão.
+- O evento `end` informa o encerramento da conexão. Encerramentos inesperados deverão ser encaminhados ao coordenador; se a causa não puder ser identificada com segurança, a classificação inicial será `UNKNOWN`, seguindo o comportamento de `FAILED`. Durante `STOPPING`, o encerramento esperado não deverá iniciar recuperação.
+- Eventos `error` e `end` relacionados à mesma interrupção não poderão iniciar recuperações concorrentes. O coordenador deverá utilizar a máquina de estados e o mecanismo single-flight já aprovados.
+- Callbacks de uma conexão antiga não poderão alterar o estado nem provocar recuperação da conexão vigente.
+- O evento `notification` deverá validar o canal esperado e apenas sinalizar que pode haver trabalho pendente. O Dispatcher consultará a Outbox persistida no PostgreSQL; o payload da notificação não será tratado como fonte de verdade nem como unidade de trabalho.
+- Notificações repetidas serão agrupadas por coalescing. Um indicador interno de trabalho pendente deverá permitir que avisos recebidos durante uma varredura solicitem nova consulta, sem criar execuções paralelas por notificação.
+- O Dispatcher deverá executar varreduras de recuperação na inicialização e após reconexão. Após reconectar, deverá confirmar novamente o `LISTEN` antes da varredura. A combinação de varreduras e coalescing evita depender da entrega de notificações durante desconexões.
+
+A classificação dos erros será contextual: código/tipo do erro, fase do ciclo de vida e estado do Dispatcher deverão ser considerados em conjunto. Por exemplo, `ECONNREFUSED` pode ser transitório quando o PostgreSQL está iniciando, mas pode indicar configuração incorreta se a porta estiver errada; `ECONNRESET` em uma conexão ativa pode indicar interrupção transitória, enquanto durante `STOPPING` pode decorrer do encerramento esperado; `ETIMEDOUT` deverá permanecer `UNKNOWN` inicialmente quando não houver contexto suficiente para distinguir instabilidade temporária de configuração/rede persistente.
+
+Permanecem pendentes a matriz completa de códigos e condições por fase (`connect`, `LISTEN/query`, eventos `error` e `end`), critérios para outros erros ambíguos, condições e limites de retry transitório, política de descarte da conexão anterior, detalhes do shutdown gracioso e observabilidade.
 
 
 ## 17. Estratégia de IA e conhecimento — alternativas
