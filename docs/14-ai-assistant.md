@@ -123,7 +123,7 @@ A exclusão deve abranger mensagens, rascunhos e demais dados exclusivos da conv
 - Se uma inferência terminar depois de a conversa expirar ou encerrar, o worker descartará o resultado sem recriar dados nem alterar a conversa.
 - O histórico completo será persistido enquanto a conversa estiver ativa. Não haverá sumarização permanente nem arquivamento. O contexto enviado ao modelo será limitado conforme a seção 21.
 - Será mantida somente a versão atual do rascunho, com número de versão incremental. Não haverá tabela de histórico de versões. A versão e o hash apresentados na revisão serão usados para invalidar confirmações antigas.
-- A exclusão de dados conversacionais não afetará a solicitação publicada. Metadados técnicos mínimos de Outbox poderão permanecer pelos prazos operacionais definidos na seção 21, sem conteúdo de mensagens.
+- A exclusão de dados conversacionais não afetará a solicitação publicada. Estados `ABANDONED` e `EXPIRED` são terminais transitórios antes da exclusão física; não será mantido tombstone com conteúdo. Registros de idempotência da confirmação e metadados técnicos de Outbox permanecem apenas pelos prazos operacionais definidos nesta especificação, sem conteúdo de mensagens.
 - A exclusão física de dados de conversa será feita pelo backend em transação; logs não preservarão texto de mensagens nem cópias de rascunhos.
 
 Essas decisões substituem as perguntas anteriormente abertas sobre retomada, atividade, retenção e preservação do histórico.
@@ -315,14 +315,14 @@ Os caminhos abaixo representam o contrato aprovado para implementação futura; 
 | Método | Caminho candidato | Finalidade | Acesso |
 |---|---|---|---|
 | POST | `/api/v1/assistant/conversations` | Criar conversa | CLIENT + sessão + CSRF |
-| GET | `/api/v1/assistant/conversations` | Listar conversas do próprio CLIENT, se retomada for aprovada | CLIENT + sessão |
+| GET | `/api/v1/assistant/conversations` | Listar até 20 conversas ativas próprias | CLIENT + sessão |
 | GET | `/api/v1/assistant/conversations/:conversationId` | Consultar conversa, mensagens e estado do rascunho | Proprietário + sessão |
 | POST | `/api/v1/assistant/conversations/:conversationId/messages` | Enviar mensagem e iniciar turno do assistente | Proprietário + sessão + CSRF |
 | PATCH | `/api/v1/assistant/conversations/:conversationId/draft` | Corrigir campos estruturados manualmente | Proprietário + sessão + CSRF |
 | POST | `/api/v1/assistant/conversations/:conversationId/confirm` | Confirmar versão do rascunho e publicar | Proprietário + sessão + CSRF |
 | POST | `/api/v1/assistant/conversations/:conversationId/abandon` | Abandonar conversa | Proprietário + sessão + CSRF |
 
-O contrato final deverá especificar DTOs, schemas, limites, respostas, códigos de erro, paginação se necessária, concorrência e idempotência. A listagem e a retomada de conversas dependem da decisão sobre persistência e experiência de continuidade.
+Os contratos detalhados, schemas de validação, limites, códigos de erro, concorrência e idempotência estão consolidados na seção 21.1. Os caminhos desta tabela são planejados e só existirão após implementação.
 
 ### 14.1. Direção aprovada: processamento assíncrono
 
@@ -339,9 +339,9 @@ O fluxo conceitual é:
 
 Uma inferência que termine rapidamente poderá ser apresentada à interface na primeira consulta de estado após o recebimento; o contrato não deverá pressupor que a resposta estará pronta no momento do retorno inicial.
 
-O processamento assíncrono não elimina erros da API nem falhas do provedor. Ele separa a aceitação da mensagem da conclusão da inferência. Ainda será necessário tratar falha ao persistir/agendar, indisponibilidade do Ollama, timeout do worker, resposta inválida, política de retry da inferência, falha definitiva, cancelamento, concorrência e idempotência. A política de retry de publicação do Outbox no BullMQ está definida na seção 16.3 e não substitui a política própria de retry da inferência. Uma falha de inferência não poderá perder a mensagem do cliente nem publicar uma solicitação.
+O processamento assíncrono separa a aceitação da mensagem da conclusão da inferência. Falha ao persistir/agendar impede o aceite da mensagem; falhas posteriores são tratadas pela política de retry e estado de mensagem da seção 21.3. A política de retry de publicação Outbox→BullMQ é independente e está definida na seção 16.3. Uma falha de inferência não poderá perder a mensagem do cliente nem publicar uma solicitação.
 
-O BFF mantém seu timeout padrão de 15 segundos; não há motivo, nesta direção, para ampliá-lo globalmente. A adoção de BullMQ deverá respeitar o ADR-0009 e a arquitetura atual: embora Redis/BullMQ já existam, a fila atual não deve ser reutilizada automaticamente. Isolamento, concorrência, política de retry, limites e operação do processamento de IA precisam ser avaliados.
+O BFF mantém seu timeout padrão de 15 segundos; não será ampliado globalmente. A fila de IA será isolada da fila de retenção, com concorrência inicial 1. Os limites, retry e operação estão definidos nas seções 16 e 21.
 
 Decisões finais de processamento e notificação:
 
@@ -349,7 +349,7 @@ Decisões finais de processamento e notificação:
 - O processamento será sequencial por conversa: somente uma mensagem poderá estar em `PENDING`/`PROCESSING` por vez. Uma nova mensagem durante processamento será rejeitada com `409 CONVERSATION_BUSY`; a interface deverá aguardar a conclusão. Não haverá fila de mensagens do usuário na primeira versão.
 - O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada. Uma chave diferente enquanto houver mensagem em processamento receberá conflito.
 - SSE será o canal primário de notificação de estado. O evento não transportará conteúdo da mensagem nem resposta do modelo; após recebê-lo, o navegador consultará a API. Polling de fallback ocorrerá a cada 3 segundos enquanto houver processamento ativo.
-- A política de retry da inferência, cancelamento e recuperação está definida na seção 21. A política de retry de publicação Outbox→BullMQ permanece separada e está definida nas seções 16.3 e 21.
+- A política de retry da inferência, cancelamento e recuperação está definida na seção 21.3. A política de retry de publicação Outbox→BullMQ está definida na seção 16.3.
 - O worker persistirá o resultado antes da notificação Redis Pub/Sub. Perda ou duplicidade de notificação não altera a fonte de verdade PostgreSQL.
 
 
@@ -367,8 +367,8 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 - Todas as consultas incluem `ownerId` no filtro; UUID não substitui autorização.
 
 **AssistantMessage**
-- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
-- Constraints: único `(conversationId, sequence)`; único `(conversationId, clientRequestId)` quando clientRequestId não for nulo.
+- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `processingGeneration` inteiro crescente; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
+- Constraints: único `(conversationId, sequence)`; único `(conversationId, clientRequestId)` quando clientRequestId não for nulo. Cada retry explícito incrementa `processingGeneration` e cria novo evento Outbox para a mesma mensagem.
 - O texto integral só existe na tabela enquanto a conversa estiver ativa.
 
 **ServiceRequestDraft**
@@ -377,14 +377,14 @@ O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo
 - O rascunho não contém anexos; anexos são enviados na confirmação.
 
 **AssistantOutboxEvent**
-- `id` UUID; `eventType`; `conversationId`; `messageId`; `status`; `attemptsInCycle`; `cycles`; `availableAt`; `claimToken`; `leaseExpiresAt`; `publishedAt`; `failedAt`; `lastErrorCode`; `createdAt`; `updatedAt`.
+- `id` UUID; `eventType`; `conversationId`; `messageId`; `processingGeneration`; `status`; `attemptsInCycle`; `cycles`; `availableAt`; `claimToken`; `leaseExpiresAt`; `publishedAt`; `failedAt`; `lastErrorCode`; `createdAt`; `updatedAt`.
 - O registro contém apenas identificadores e metadados de despacho, nunca o texto da mensagem.
-- Índices: `(status, availableAt)`, `leaseExpiresAt` e índice único de deduplicação por `eventType` + `messageId`.
+- Índices: `(status, availableAt)`, `leaseExpiresAt` e índice único de deduplicação por `messageId` + `processingGeneration`.
 - As referências de IDs do Outbox são identificadores operacionais; a limpeza de conversa não deve depender de manter mensagens por causa de um evento terminal.
 
 **AssistantConfirmation**
 - Registro de idempotência da confirmação: `id`, `conversationId` único, `idempotencyKey` único, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
-- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação.
+- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação. O registro de idempotência não mantém texto conversacional, não depende de FK para a conversa e é retido por 30 dias após conclusão para permitir repetição segura mesmo após a exclusão do histórico.
 
 ### 15.2. Estados e transições
 
@@ -497,7 +497,7 @@ O Outbox reduz a janela de inconsistência entre persistência e agendamento, ma
 
 Os detalhes físicos e operacionais do Outbox estão fechados na seção 15.1 e 21.4: lote máximo 10; varredura única ativa; estados `PENDING`, `CLAIMED`, `PUBLISHED`, `FAILED`; até 3 ciclos com 5 tentativas por ciclo; idempotência por `outboxEventId`; ordenação de mensagens por conversa; descarte de jobs de conversas encerradas; retenção de registros terminais. A fila de IA é isolada e inicia com concorrência 1. O retry de inferência é independente e está definido na seção 21.3.
 
-A seleção/reserva com `SKIP LOCKED`, claim token e lease; retry de publicação; identidade estável do job; e direção de idempotência estão definidos na seção 16.3. O encerramento gracioso e a observabilidade do Dispatcher estão definidos na seção 16.6.
+A seleção/reserva com `SKIP LOCKED`, claim token, lease, retry de publicação, identidade estável do job e idempotência estão definidos nesta seção. O encerramento gracioso e a observabilidade do Dispatcher estão definidos na seção 16.6.
 
 Esta aprovação define a direção arquitetural e a topologia B1, mas **não autoriza implementação**, criação de tabelas/migrations, dependências, filas ou alteração de código. Esses itens dependem da conclusão da especificação técnica e de aprovação explícita da etapa de implementação.
 
@@ -515,14 +515,14 @@ O Dispatcher e o AI Worker serão componentes logicamente independentes dentro d
 
 **Direção aprovada para seleção e reserva:** combinar os mecanismos abaixo:
 1. Utilizar `SELECT ... FOR UPDATE SKIP LOCKED` para que transações concorrentes selecionem registros disponíveis sem aguardar por linhas já bloqueadas por outra transação.
-2. Na mesma transação curta, atualizar os eventos selecionados para um estado de reserva, conceitualmente `PROCESSING`, e registrar os metadados necessários à reserva.
+2. Na mesma transação curta, atualizar os eventos selecionados para o estado de reserva `CLAIMED`, e registrar os metadados necessários à reserva.
 3. Confirmar a transação antes de realizar a chamada de rede ao BullMQ. O bloqueio de linha é temporário e termina com a transação; a atualização de estado mantém a reserva registrada depois do commit.
 4. Publicar os jobs no BullMQ fora da transação PostgreSQL.
 5. Após a confirmação de aceitação pelo BullMQ, registrar o despacho como publicado, desde que a reserva ainda pertença ao Dispatcher que está concluindo a operação.
 
 Os mecanismos têm funções diferentes e complementares: `SKIP LOCKED` coordena a seleção concorrente; o claim persistente registra a reserva após o fim da transação; a lease permite identificar e recuperar reservas abandonadas. O bloqueio transacional, isoladamente, não reserva o evento depois do commit.
 
-**Recuperação por lease — direção aprovada:** a reserva deverá ter prazo de validade para que eventos não permaneçam indefinidamente em processamento caso o processo Dispatcher seja interrompido. Após a expiração, um novo ciclo poderá recuperar o evento e realizar uma nova reserva, observando os controles de concorrência e idempotência. Duração, renovação, critérios de recuperação e limites de tentativas ainda não foram definidos.
+**Recuperação por lease — direção aprovada:** a reserva deverá ter prazo de validade para que eventos não permaneçam indefinidamente em processamento caso o processo Dispatcher seja interrompido. Após a expiração, um novo ciclo poderá recuperar o evento e realizar uma nova reserva, observando os controles de concorrência e idempotência. Duração, renovação, critérios de recuperação e limites de tentativas estão definidos nesta seção e na seção 21.4.
 
 **Lease e proteção contra reservas antigas — decisões aprovadas:** cada reserva terá uma lease inicial de **60 segundos**, renovada a cada **30 segundos** enquanto a publicação no BullMQ continuar em andamento. Cada nova reserva receberá um **claim token único**. Toda atualização que conclua, altere ou libere uma reserva deverá verificar o token vigente; uma operação antiga cujo token já não corresponda não poderá modificar o evento. Se a publicação ficar com resultado incerto, o evento não será marcado como publicado nem terá sua reserva liberada enquanto a operação puder continuar; a lease permitirá recuperação posterior, conforme o shutdown definido na seção 16.6.
 
@@ -881,23 +881,12 @@ Esta seção consolida os detalhes que antes estavam distribuídos como pendênc
 
 ### 21.1. Contratos HTTP e erros
 
-Todas as rotas ficam sob `/api/v1/assistant`, passam pelo BFF same-origin e exigem sessão válida. Operações mutáveis exigem CSRF e validação de Origin. A allowlist do BFF deverá conter somente os métodos/caminhos abaixo:
-
-| Método e rota | Comportamento |
-|---|---|
-| `POST /conversations` | Cria conversa; `201`; rejeita se já houver 5 conversas ativas. |
-| `GET /conversations` | Lista até 20 conversas ativas do usuário, ordenadas por atualização decrescente. |
-| `GET /conversations/:id` | Retorna conversa, mensagens e rascunho do proprietário. |
-| `POST /conversations/:id/messages` | Recebe mensagem e `Idempotency-Key`; retorna `202` com estado e identificadores. |
-| `POST /conversations/:id/messages/:messageId/retry` | Solicita nova tentativa de inferência de mensagem em `FAILED`; idempotente por chave. |
-| `PATCH /conversations/:id/draft` | Atualização manual de campos permitidos, exige `expectedVersion`; retorna versão nova. |
-| `POST /conversations/:id/confirm` | Multipart com `draftVersion`, `draftHash`, `Idempotency-Key` e até 3 anexos; publica pelo caso de uso existente. |
-| `POST /conversations/:id/abandon` | Encerra a conversa e inicia exclusão dos dados conversacionais. |
-| `GET /conversations/:id/events` | Stream SSE autenticado e autorizado para a conversa. |
+Os métodos e caminhos aprovados estão na tabela da seção 14. A allowlist do BFF deverá expor somente essas rotas, métodos e verbos; nenhuma rota será liberada por prefixo genérico. Todas exigem sessão CLIENT ativa; operações mutáveis exigem CSRF e validação de Origin. O retry de mensagem usa nova geração de processamento, e a confirmação multipart usa a chave idempotente persistida.
 
 O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
 
 A confirmação multipart reutiliza os mesmos limites e validações de arquivo do endpoint atual de solicitações. O BFF manterá o limite multipart específico já existente; não haverá aumento global do limite de body.
+
 
 ### 21.2. SSE e adaptação do BFF
 
@@ -922,28 +911,18 @@ Eventos SSE permitidos: `message.processing`, `message.completed`, `message.fail
 
 ### 21.4. Outbox, claims e recuperação
 
-A definição física recomendada está na seção 15.1. O Dispatcher reserva lotes de até 10 eventos, em uma única varredura ativa por processo. Usa `FOR UPDATE SKIP LOCKED`, claim token único, lease de 60s renovada a cada 30s enquanto a publicação estiver ativa, e compara o token em toda atualização/liberação. A publicação acontece fora da transação PostgreSQL. O jobId é estável e derivado de outboxEventId.
+Os detalhes de entidades, estados, lotes, leases, claims, tentativas, recuperação e retenção estão definidos nas seções 15.1–15.4 e 16.2–16.6. A Outbox é fonte durável; LISTEN/NOTIFY apenas ativa o Dispatcher; BullMQ transporta jobs; Redis Pub/Sub notifica SSE. Esses mecanismos têm finalidades distintas e não devem ser tratados como uma única fila ou canal.
 
-Após esgotar as cinco tentativas de um ciclo transitório, o evento volta a `PENDING` com `availableAt` 30 segundos no futuro. LISTEN/NOTIFY continua sendo ativação normal; o agendamento de 30s é recuperação pontual. Após três ciclos, o evento fica `FAILED`. Erros permanentes ou desconhecidos falham imediatamente. Os registros terminais são removidos conforme seção 15.4.
-
-A matriz do listener PostgreSQL e a regra de descarte de conexão anterior estão definidas na seção 16.5. A política de saúde, shutdown e observabilidade está na seção 16.6. Nenhuma dessas consultas de observabilidade constitui polling de processamento.
 
 ### 21.5. Segurança, limites e dados
 
-- CLIENT ativo é obrigatório; autorização por proprietário em todas as rotas e em SSE. Recursos de outro usuário retornam 404.
-- Limites: 2.000 caracteres por mensagem do cliente; 1.500 por resposta; 20 mensagens recentes e até 8.000 tokens de contexto; 10 mensagens por minuto por usuário; 5 conversas ativas por usuário; uma mensagem em processamento por conversa.
-- Usar throttling existente; não criar rate limiter paralelo. Limites serão configuráveis.
-- Modelo sem ferramentas e sem acesso direto a dados, rede, arquivos, shell ou serviços internos. O backend valida todos os campos e enumera as propriedades aceitas.
-- Contexto do modelo contém somente dados fornecidos na conversa e metadados curados do domínio. Não carregar dados de perfil ou outras conversas.
-- Conteúdo não é enviado a terceiros; logs não incluem conteúdo, prompt completo, token, cookie ou credencial.
-- Confirmação exige hash e versão atuais, idempotency key única e publicação via ServiceRequestService. A integração deverá tornar criação da solicitação e registro da confirmação atomicamente idempotentes sem duplicar regras de domínio.
+Os controles de autorização, privacidade, limites de uso, prompt injection, minimização, logs e confirmação estão definidos na seção 18. Retenção e exclusão estão nas seções 6.3 e 15.4. Nenhum controle depende de confiança na saída do modelo.
+
 
 ### 21.6. Modelo, dependências e conhecimento
 
-- Prova de conceito com Qwen3 4B via Ollama, inicialmente em Docker/CPU. O modelo só será liberado após cumprir critérios da seção 19 e verificação de licença/uso. Se falhar, avaliar outro modelo Ollama; não adotar API paga automaticamente.
-- Chamada direta à API HTTP do Ollama por adaptador interno. Não adotar LangChain, LangGraph, LangSmith, embeddings, RAG ou pgvector nesta versão.
-- Contexto curado e versionado com categorias, modalidades, campos, limites e instruções de coleta. O assistente não responde como chatbot geral nem executa pesquisa externa.
-- Docker é preferencial, não obrigatório. Testar nativo Windows se houver incompatibilidade/desempenho inadequado em Docker.
+A escolha do Ollama, Qwen3 4B como baseline de avaliação, integração HTTP direta e ausência de RAG/embeddings/frameworks adicionais estão definidas na seção 17. A aprovação final do modelo depende dos gates objetivos da seção 19.
+
 
 ### 21.7. Gates de implementação e pontos de validação
 
