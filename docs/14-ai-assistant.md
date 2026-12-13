@@ -1,6 +1,6 @@
 # Assistente conversacional para criação de solicitações
 
-> **Status:** proposta em análise — não autoriza implementação.  
+ > **Status:** definição funcional e arquitetural consolidada — implementação ainda não autorizada.  
 > **Escopo:** definição funcional e arquitetural inicial da experiência conversacional integrada ao Ponte.  
 > **Princípio:** esta documentação deve evoluir a partir dos módulos, contratos, regras e decisões já existentes; não define uma aplicação paralela.
 
@@ -80,7 +80,7 @@ Responsabilidades esperadas:
 
 O assistente não deve receber acesso irrestrito ao banco, ao Prisma ou a serviços internos. Qualquer ferramenta disponível ao modelo deverá ser explícita, limitada e executada pelo backend após validação de identidade e autorização.
 
-## 6. Estado conversacional e persistência — em definição
+## 6. Estado conversacional e persistência — decisões consolidadas
 
 A conversa e o rascunho representam conceitos distintos:
 
@@ -113,16 +113,21 @@ A remoção dos dados conversacionais não deverá remover nem alterar uma solic
 
 A exclusão deve abranger mensagens, rascunhos e demais dados exclusivos da conversa. Relações, chaves estrangeiras, anexos temporários, logs e metadados operacionais deverão ser avaliados no desenho físico para evitar dados órfãos ou retenção acidental de conteúdo. Logs técnicos não devem preservar cópias do texto das mensagens.
 
-### 6.3. Definições ainda pendentes
+### 6.3. Decisões técnicas de ciclo de vida e retenção — aprovadas
 
-- Se o cliente poderá listar e retomar conversas ainda ativas.
-- Como implementar a limpeza confiável no backend, incluindo concorrência entre expiração, envio de mensagem e confirmação de publicação.
-- Como impedir acesso cruzado entre usuários.
-- Como tratar falhas, repetição de requisições e confirmação duplicada.
-- Quais dados pessoais podem aparecer nas mensagens e quais medidas de minimização serão aplicadas.
-- Como tratar eventual obrigação legal ou operacional de retenção de metadados não conversacionais, sem preservar o conteúdo do chat.
+- O cliente poderá manter várias conversas ativas, listá-las e retomar qualquer conversa própria ainda ativa. A listagem será ordenada por `updatedAt` decrescente; não haverá paginação na primeira versão, mas a resposta será limitada às 20 conversas mais recentes. Conversas encerradas não poderão ser retomadas.
+- A atividade que renova a expiração é uma mensagem válida do cliente ou uma alteração explícita do rascunho. Abrir, listar ou consultar uma conversa não renova o prazo. A confirmação/abandono encerra a conversa.
+- Cada conversa terá `expiresAt` persistido, calculado a partir da última atividade válida do cliente. O prazo é de 24 horas. A API também verificará `expiresAt` antes de qualquer leitura ou mutação, sem depender exclusivamente do job de limpeza.
+- A limpeza será incorporada ao componente de retenção já executado no processo worker existente. A varredura ocorrerá a cada 5 minutos. O processo marcará a conversa como expirada e removerá, em transação, mensagens, rascunho e dados conversacionais associados. Não será criado um novo serviço ou processo.
+- Expiração, envio de mensagem, edição e confirmação serão serializados por bloqueio/atualização condicional da conversa e verificação de estado/versão. Se a expiração vencer a disputa, a operação será rejeitada; se uma operação válida renovar `expiresAt` primeiro, a limpeza deverá reavaliar o prazo antes de excluir.
+- Se uma inferência terminar depois de a conversa expirar ou encerrar, o worker descartará o resultado sem recriar dados nem alterar a conversa.
+- O histórico completo será persistido enquanto a conversa estiver ativa. Não haverá sumarização permanente nem arquivamento. O contexto enviado ao modelo será limitado conforme a seção 21.
+- Será mantida somente a versão atual do rascunho, com número de versão incremental. Não haverá tabela de histórico de versões. A versão e o hash apresentados na revisão serão usados para invalidar confirmações antigas.
+- A exclusão de dados conversacionais não afetará a solicitação publicada. Metadados técnicos mínimos de Outbox poderão permanecer pelos prazos operacionais definidos na seção 21, sem conteúdo de mensagens.
+- A exclusão física de dados de conversa será feita pelo backend em transação; logs não preservarão texto de mensagens nem cópias de rascunhos.
 
-Estão aprovados o prazo de 24 horas e a remoção dos dados conversacionais ao encerrar a conversa. O mecanismo técnico, o modelo físico e os limites de retenção de metadados ainda precisam ser definidos.
+Essas decisões substituem as perguntas anteriormente abertas sobre retomada, atividade, retenção e preservação do histórico.
+
 
 ## 7. Segurança e confiabilidade
 
@@ -188,7 +193,7 @@ A fase de definição só estará pronta quando houver:
 - Estratégia de testes e critérios de aceite definidos.
 - Documentação pertinente atualizada e decisões arquiteturais submetidas à aprovação.
 
-**Este documento é uma proposta de trabalho.** Itens marcados como em definição ou tecnologias candidatas não devem ser tratados como decisões aprovadas nem como autorização para implementar.
+**Status da definição:** decisões funcionais e arquiteturais consolidadas nas seções 6.3, 14–21. A aprovação desta documentação não autoriza instalação de dependências, migrations, alteração de código de aplicação ou execução de implementação. Os gates da seção 21.7 devem ser validados na etapa de implementação.
 
 
 ## 11. Auditoria do estado atual do Ponte
@@ -315,7 +320,7 @@ Os requisitos abaixo são propostas para discussão. Ainda não foram incorporad
 
 A confirmação não deve ser executada por tool call do modelo. É uma ação explícita da interface e do usuário autenticado.
 
-## 14. Contratos HTTP — proposta inicial
+## 14. Contratos HTTP — direção consolidada
 
 Os caminhos abaixo são candidatos para discussão e não representam endpoints existentes.
 
@@ -350,88 +355,89 @@ O processamento assíncrono não elimina erros da API nem falhas do provedor. El
 
 O BFF mantém seu timeout padrão de 15 segundos; não há motivo, nesta direção, para ampliá-lo globalmente. A adoção de BullMQ deverá respeitar o ADR-0009 e a arquitetura atual: embora Redis/BullMQ já existam, a fila atual não deve ser reutilizada automaticamente. Isolamento, concorrência, política de retry, limites e operação do processamento de IA precisam ser avaliados.
 
-Permanecem pendentes:
-- Contrato HTTP para envio da mensagem e retorno de estado/identificador.
-- **Server-Sent Events (SSE) é a direção preferencial aprovada para notificar a interface** sobre mudanças de estado do processamento assíncrono. O cliente continuará enviando mensagens por requisições HTTP convencionais; o canal SSE será usado no sentido servidor → navegador para informar eventos como processamento concluído ou falha.
-- O SSE não será usado inicialmente para transmitir tokens da inferência. A interface receberá eventos de estado e buscará/atualizará os dados persistidos da conversa conforme o contrato definido.
-- O polling permanece como alternativa de fallback caso a conexão SSE não possa ser estabelecida ou seja interrompida.
-- A implementação exige uma rota SSE autenticada e limitada ao proprietário da conversa, além de reconexão, encerramento de conexão, identificação/ordenação de eventos e recuperação após recarregar a página.
-- **Limitação identificada no BFF atual:** apps/web/src/lib/api-proxy.ts aplica AbortSignal.timeout(15_000) a todas as chamadas upstream. Uma conexão SSE de longa duração seria encerrada por esse timeout. Será necessário desenhar uma exceção específica e segura para a rota SSE, sem ampliar o timeout global, além de verificar propagação de cancelamento/desconexão e encaminhamento de headers/event stream.
-- O BFF atualmente encaminha upstream.body em uma nova Response, mas não possui tratamento explícito de SSE. A compatibilidade real de streaming, buffering e encerramento deverá ser validada antes da implementação.
-- O worker deverá persistir o estado/resultado antes de emitir a notificação. O mecanismo de comunicação entre worker e conexão SSE (por exemplo, consulta controlada ao estado persistido ou mecanismo de publicação) permanece pendente; não presumir que BullMQ, por si só, fornece o canal de eventos adequado.
-- Polling, reconexão e recuperação deverão garantir que a interface não dependa de um evento transitório como única fonte de verdade: PostgreSQL continuará sendo a fonte de verdade do estado.
+Decisões finais de processamento e notificação:
 
-- Estados e transições de mensagem/conversa, incluindo falha recuperável e definitiva.
-- Política de retry/backoff e falha definitiva da inferência no AI Worker; a política de publicação do Outbox Dispatcher é definida na seção 16.3.
-- Comportamento quando o cliente envia outra mensagem enquanto uma inferência anterior está em andamento.
-- Cancelamento, desconexão e recuperação após recarregar a página.
-- Estratégia de isolamento e capacidade da fila/worker, considerando que o Ollama executará localmente no hardware disponível.
+- A API persiste a mensagem e o evento Outbox e responde `202 Accepted` com `conversationId`, `messageId`, `sequence` e estado `PENDING`. A inferência nunca será executada dentro da requisição HTTP.
+- O processamento será sequencial por conversa: somente uma mensagem poderá estar em `PENDING`/`PROCESSING` por vez. Uma nova mensagem durante processamento será rejeitada com `409 CONVERSATION_BUSY`; a interface deverá aguardar a conclusão. Não haverá fila de mensagens do usuário na primeira versão.
+- O cliente poderá repetir com o mesmo `Idempotency-Key`; a API retornará a operação já criada. Uma chave diferente enquanto houver mensagem em processamento receberá conflito.
+- SSE será o canal primário de notificação de estado. O evento não transportará conteúdo da mensagem nem resposta do modelo; após recebê-lo, o navegador consultará a API. Polling de fallback ocorrerá a cada 3 segundos enquanto houver processamento ativo.
+- A política de retry da inferência, cancelamento e recuperação está definida na seção 21. A política de retry de publicação Outbox→BullMQ permanece separada e está definida nas seções 16.3 e 21.
+- O worker persistirá o resultado antes da notificação Redis Pub/Sub. Perda ou duplicidade de notificação não altera a fonte de verdade PostgreSQL.
+
 
 Streaming de tokens deixa de ser a estratégia inicial de transporte da inferência. Poderá ser reavaliado posteriormente como melhoria de experiência, sem alterar a decisão de manter o processamento desacoplado da requisição original.
 
-## 15. Modelo de dados — proposta conceitual
+## 15. Modelo de dados — direção aprovada
 
-Os nomes são conceituais e não representam models Prisma aprovados.
+O modelo físico será implementado em Prisma/PostgreSQL, sem banco ou mecanismo de persistência paralelo. Os nomes abaixo são nomes conceituais recomendados para os models e enums; a revisão final deverá seguir as convenções já usadas no schema existente.
 
-### AssistantConversation
+### 15.1. Entidades
 
-Representa uma sessão de preparação de solicitação.
+**AssistantConversation**
+- `id` UUID; `ownerId` FK para User; `status`; `createdAt`; `updatedAt`; `lastActivityAt`; `expiresAt`; `publishedServiceRequestId` opcional e único.
+- Índices: `(ownerId, status, updatedAt)` e `expiresAt`.
+- Todas as consultas incluem `ownerId` no filtro; UUID não substitui autorização.
 
-- Identificador UUID.
-- Proprietário ligado a `User`.
-- Estado da conversa.
-- Referência à versão atual do rascunho.
-- Instantes de criação, atualização e última atividade.
-- Expiração/encerramento conforme política de retenção.
-- Referência opcional à solicitação criada após publicação.
+**AssistantMessage**
+- `id` UUID; `conversationId` FK; `sequence` inteiro crescente por conversa; `role` USER/ASSISTANT; `content`; `status`; `clientRequestId` opcional; `createdAt`; `completedAt`; `provider`; `model`; `durationMs`; `errorCode` sanitizado.
+- Constraints: único `(conversationId, sequence)`; único `(conversationId, clientRequestId)` quando clientRequestId não for nulo.
+- O texto integral só existe na tabela enquanto a conversa estiver ativa.
 
-### AssistantMessage
+**ServiceRequestDraft**
+- Uma linha por conversa, com `conversationId` único; `version`; campos compatíveis com `CreateServiceRequestInput`; `missingFields` e `ambiguousFields` calculados pelo backend; `updatedAt`.
+- O hash da versão revisada será calculado no backend a partir de uma representação canônica dos campos permitidos; não será aceito hash calculado pelo navegador como prova de integridade.
+- O rascunho não contém anexos; anexos são enviados na confirmação.
 
-Representa uma mensagem da conversa.
+**AssistantOutboxEvent**
+- `id` UUID; `eventType`; `conversationId`; `messageId`; `status`; `attemptsInCycle`; `cycles`; `availableAt`; `claimToken`; `leaseExpiresAt`; `publishedAt`; `failedAt`; `lastErrorCode`; `createdAt`; `updatedAt`.
+- O registro contém apenas identificadores e metadados de despacho, nunca o texto da mensagem.
+- Índices: `(status, availableAt)`, `leaseExpiresAt` e índice único de deduplicação por `eventType` + `messageId`.
+- As referências de IDs do Outbox são identificadores operacionais; a limpeza de conversa não deve depender de manter mensagens por causa de um evento terminal.
 
-- Identificador UUID.
-- Referência à conversa.
-- Sequência monotônica por conversa.
-- Papel controlado pelo backend: USER ou ASSISTANT; mensagens SYSTEM/TOOL não devem ser expostas como mensagens normais ao usuário.
-- Conteúdo textual.
-- Estado de processamento, quando inferência assíncrona for adotada.
-- Metadados técnicos mínimos, como provedor/modelo e duração, sem guardar segredos.
-- Instante de criação e conclusão.
+**AssistantConfirmation**
+- Registro de idempotência da confirmação: `id`, `conversationId` único, `idempotencyKey` único, `draftVersion`, `draftHash`, `status`, `serviceRequestId` único opcional e timestamps.
+- A chave é criada antes da publicação. Repetições com a mesma chave retornam o mesmo resultado; uma chave diferente após confirmação iniciada não cria outra solicitação.
 
-### ServiceRequestDraft
+### 15.2. Estados e transições
 
-Representa a preparação estruturada, separada da solicitação publicada.
+Conversa:
+- `ACTIVE`: recebe mensagens e alterações manuais.
+- `PROCESSING`: existe uma mensagem em processamento; nenhuma outra mensagem pode ser aceita.
+- `READY_FOR_REVIEW`: rascunho completo segundo validação determinística do backend.
+- `PUBLISHED`: solicitação criada e vinculada.
+- `ABANDONED`: encerrada voluntariamente.
+- `EXPIRED`: prazo de inatividade atingido.
 
-- Identificador UUID e referência à conversa.
-- Versão incremental.
-- Campos de negócio compatíveis com `CreateServiceRequestInput`.
-- Estado próprio do rascunho.
-- Lista de campos ausentes/ambíguos calculada pelo backend.
-- Hash da versão apresentada para confirmação.
-- Instantes de criação e atualização.
+Não haverá estado genérico `FAILED` na conversa: falhas de inferência pertencem à mensagem e permitem retomar a conversa.
 
-A proposta favorece separar mensagens e rascunho para que o estado de negócio não dependa da releitura de todo o histórico. Ainda será necessário decidir se cada versão do rascunho será preservada ou somente a versão atual.
+Mensagem:
+- `PENDING` → `PROCESSING` → `COMPLETED` ou `FAILED`.
+- Falha transitória permanece no ciclo de retry do job; ao esgotar, a mensagem fica `FAILED`, a conversa volta a `ACTIVE` e o cliente pode solicitar nova tentativa.
+- Mensagens USER são persistidas como recebidas; mensagens ASSISTANT só são criadas após resultado validado.
 
-### Relações e integridade propostas
+Rascunho:
+- Não terá máquina de estados própria além da prontidão derivada: o backend calcula `INCOMPLETE` ou `READY_FOR_REVIEW`. A versão muda a cada alteração válida, manual ou gerada pelo assistente.
+- A confirmação não altera o rascunho para um estado que duplique o estado da conversa; a conversa e a confirmação registram a publicação.
 
-- USER 1:N AssistantConversation.
-- AssistantConversation 1:N AssistantMessage.
-- AssistantConversation 1:N ServiceRequestDraft (se versões forem persistidas) ou 1:1 (se somente a versão atual for mantida).
-- AssistantConversation 0:1 ServiceRequest após publicação.
-- Todas as consultas e mutações devem filtrar pelo proprietário no backend.
-- Exclusão de usuário/conversa deve respeitar a política de retenção e integridade definida; não adotar cascade sem avaliar auditoria e dados vinculados.
+Outbox:
+- `PENDING` → `CLAIMED` → `PUBLISHED`; falha permanente ou esgotamento do limite global → `FAILED`.
+- Claims expirados podem ser retomados por nova reserva com novo token.
+- `PUBLISHED` significa que BullMQ aceitou o job, não que a inferência terminou.
 
-### Estados candidatos
+### 15.3. Concorrência e integridade
 
-Conversa: `ACTIVE`, `PROCESSING`, `READY_FOR_REVIEW`, `PUBLISHED`, `ABANDONED`, `EXPIRED`, `FAILED`.
+- A alocação de `sequence`, a criação da mensagem e do evento Outbox ocorrem na mesma transação, com bloqueio/atualização condicional da conversa.
+- A edição manual do rascunho usa controle otimista por `version`; versão desatualizada recebe `409 DRAFT_VERSION_CONFLICT`.
+- A confirmação verifica proprietário, estado, versão e hash atual do rascunho dentro da operação de publicação.
+- Constraints únicas no banco são a última barreira contra duplicidade; verificações somente em memória não são suficientes.
+- A transação da confirmação deverá garantir uma única solicitação por conversa. A implementação deverá adaptar a fronteira transacional de `ServiceRequestService.create` para permitir que a criação da solicitação e o registro idempotente da confirmação sejam confirmados juntos, preservando uma única implementação das regras de negócio. Se a inspeção do serviço revelar efeitos externos não transacionais, eles deverão ocorrer após o commit e ser protegidos por idempotência própria.
 
-Rascunho: `INCOMPLETE`, `READY_FOR_REVIEW`, `CONFIRMED`, `PUBLISHED`, `DISCARDED`.
+### 15.4. Retenção
 
-Mensagem, caso haja processamento assíncrono: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`.
+Conversas e mensagens são removidas conforme a seção 6.3. Outbox terminal será limpo pelo componente de retenção: eventos `PUBLISHED` após 7 dias e eventos `FAILED` após 30 dias. Eventos ainda pendentes ou com claim válido nunca serão removidos pela limpeza. Esses prazos retêm apenas metadados operacionais sem texto de conversa.
 
-Esses estados são candidatos. A modelagem final deve evitar estados redundantes ou combinações impossíveis. A transição para PUBLISHED deverá ser atômica com a criação da solicitação ou recuperável por mecanismo idempotente.
 
-## 16. Arquitetura de aplicação — proposta
+## 16. Arquitetura de aplicação — direção aprovada
 
 A integração deverá seguir o fluxo:
 
@@ -480,9 +486,9 @@ A autorização deve ser aplicada no servidor SSE, verificando o proprietário d
 
 **Estratégia de assinatura aprovada:** cada processo HTTP do NestJS manterá uma única assinatura Redis compartilhada para o canal de eventos do assistente, em vez de criar uma assinatura Redis por cliente ou por conexão SSE. Essa assinatura recebe as notificações publicadas pelo worker; um distribuidor interno em memória, no próprio processo HTTP, associa o `conversationId` às conexões SSE locais e encaminha cada evento somente às conexões autorizadas daquela conversa. As conexões SSE continuam sendo individuais por navegador; o compartilhamento se aplica apenas à assinatura Redis. Se houver mais de um processo HTTP no futuro, cada processo manterá sua própria assinatura compartilhada e distribuirá eventos apenas às conexões que hospeda. Não há requisito de escala horizontal para a primeira versão.
 
-Esta decisão não define ainda o contrato final dos eventos, o nome/canal, a estrutura interna do distribuidor, a política de reconexão, nem o tratamento de falhas e duplicidades. Também não autoriza ampliar o timeout global de 15 segundos do BFF. A adaptação específica do BFF para SSE e os mecanismos de cancelamento/desconexão permanecem pendentes de detalhamento.
+O contrato de eventos, o canal e a adaptação SSE do BFF estão definidos na seção 21. O timeout global de 15 segundos permanece inalterado; somente a rota SSE terá encaminhamento de stream sem timeout global, com cancelamento propagado e sem buffering. A assinatura Redis compartilhada e a distribuição local permanecem conforme esta seção.
 
-## 16.2. Transactional Outbox e topologia do processamento — direção aprovada
+## 16.2. Transactional Outbox e topologia do processamento — decisões aprovadas
 
 Foi aprovada a adoção do padrão **Transactional Outbox** para tornar durável a intenção de processar uma mensagem. A gravação da mensagem do cliente e do evento correspondente no Outbox deverá ocorrer na mesma transação PostgreSQL. Assim, não haverá uma janela em que a mensagem esteja persistida sem que exista também um registro durável indicando que seu processamento precisa ser agendado.
 
@@ -540,25 +546,29 @@ Os mecanismos têm funções diferentes e complementares: `SKIP LOCKED` coordena
 
 **Lease e proteção contra reservas antigas — decisões aprovadas:** cada reserva terá uma lease inicial de **60 segundos**, renovada a cada **30 segundos** enquanto a publicação no BullMQ continuar em andamento. Cada nova reserva receberá um **claim token único**. Toda atualização que conclua, altere ou libere uma reserva deverá verificar o token vigente; uma operação antiga cujo token já não corresponda não poderá modificar o evento. Se a publicação ficar com resultado incerto, o evento não será marcado como publicado nem terá sua reserva liberada enquanto a operação puder continuar; a lease permitirá recuperação posterior, conforme o shutdown definido na seção 16.6.
 
-A duração e a renovação da lease são parâmetros iniciais aprovados para a primeira versão. A implementação deverá garantir que a renovação não prolongue indefinidamente uma publicação travada e que a perda da propriedade do claim impeça atualizações tardias.
+A duração e a renovação da lease são parâmetros iniciais aprovados para a primeira versão. A renovação será limitada ao período de publicação de uma operação ativa e nunca ultrapassará o prazo global de shutdown. A perda da propriedade do claim impede atualizações tardias.
 
 A publicação no BullMQ continuará sujeita à possibilidade de repetição: o Redis pode aceitar um job e o processo falhar antes de registrar `PUBLISHED` no PostgreSQL. Portanto, a identidade estável do job e a idempotência do AI Worker permanecem necessárias; claim/lease não fornecem entrega exactly-once.
 
 **Fronteira de autenticação:** a API HTTP valida a sessão stateful, a autorização e a propriedade da conversa antes de persistir a mensagem e o evento Outbox. O Dispatcher e o AI Worker atuam sobre identificadores internos e dados persistidos; não devem transportar cookies, identificadores de sessão ou tokens CSRF do cliente nos jobs, nem reautenticar o usuário como se fossem requisições HTTP. A autorização de acesso do cliente continua sendo aplicada nas operações HTTP e SSE, enquanto os componentes assíncronos devem respeitar os vínculos de propriedade já persistidos e os limites do caso de uso.
 
-**Retry de publicação no BullMQ — decisão aprovada:** cada ciclo de publicação terá até **5 tentativas no total, incluindo a tentativa inicial**. Falhas classificadas como transitórias serão repetidas com backoff exponencial e Full Jitter, usando base de **1 segundo** e teto de **30 segundos** (`random(0, min(30s, 1s × 2^n))`). Falhas `PERMANENT` ou `UNKNOWN` não serão repetidas automaticamente: o evento irá para estado `FAILED`, com registro suficiente para investigação. Se as cinco tentativas transitórias do ciclo forem esgotadas, o evento voltará a `PENDING` e uma nova varredura de recuperação será agendada para **30 segundos depois**. Esse agendamento é uma recuperação pontual de eventos adiados, não polling periódico do Dispatcher; o LISTEN/NOTIFY continua sendo o mecanismo normal de ativação. O limite global de ciclos/tentativas e eventual dead-letter/reprocessamento manual ainda precisam ser definidos, portanto não se deve interpretar cinco tentativas como limite total de vida do evento.
+**Retry de publicação no BullMQ — decisão aprovada:** cada ciclo de publicação terá até **5 tentativas no total, incluindo a tentativa inicial**. Falhas classificadas como transitórias serão repetidas com backoff exponencial e Full Jitter, usando base de **1 segundo** e teto de **30 segundos** (`random(0, min(30s, 1s × 2^n))`). Falhas `PERMANENT` ou `UNKNOWN` não serão repetidas automaticamente: o evento irá para estado `FAILED`, com registro suficiente para investigação. Se as cinco tentativas transitórias do ciclo forem esgotadas, o evento voltará a `PENDING` e uma nova varredura de recuperação será agendada para **30 segundos depois**. Esse agendamento é uma recuperação pontual de eventos adiados, não polling periódico do Dispatcher; o LISTEN/NOTIFY continua sendo o mecanismo normal de ativação. O limite global é de três ciclos por evento, totalizando no máximo quinze tentativas de publicação. Após o terceiro ciclo sem sucesso transitório, o evento passa a `FAILED`. Não haverá fila dead-letter ou reprocessamento manual por interface na primeira versão; recuperação exigirá intervenção operacional documentada.
 
 **Identidade e idempotência do job — decisão aprovada:** o `jobId` BullMQ deverá ser estável e derivado do identificador do evento Outbox (`outboxEventId`). A identidade estável reduz jobs duplicados na fila, mas não é garantia suficiente de processamento exactly-once. Antes de iniciar inferência, o AI Worker deverá consultar o estado persistido associado ao evento/mensagem e não repetir uma inferência já concluída. A aquisição do direito de processar e a persistência da resposta/estado concluído deverão ser protegidas contra concorrência e duplicidade; resultado e conclusão deverão ser gravados de forma transacional ou por mecanismo persistente equivalente, com chave idempotente única. Um job repetido após conclusão deverá terminar sem produzir nova resposta nem atualizar novamente o rascunho.
 
-Permanecem pendentes:
-- Modelo físico do Outbox, payload, índices, estados e política de limpeza.
-- Tamanho do lote e detalhes de serialização/coalescing para evitar varreduras concorrentes.
-- Matriz de classificação dos erros de publicação BullMQ (`TRANSIENT`, `PERMANENT`, `UNKNOWN`) por código e contexto operacional.
-- Limite global de ciclos de retry, dead-letter e procedimento de reprocessamento após falha definitiva.
-- Política de retry específica da inferência no AI Worker, distinta do retry de publicação.
-- Ordenação de mensagens por conversa e comportamento quando uma conversa expirar/for encerrada antes da execução.
-- Detalhes físicos da chave idempotente, aquisição concorrente do processamento e constraints/transações correspondentes.
-- Recuperação quando Redis/BullMQ estiver indisponível por período prolongado.
+Parâmetros complementares aprovados para a primeira versão:
+- Lote máximo de 10 eventos por varredura; uma única varredura ativa por processo, com coalescing de sinais recebidos durante a execução.
+- O evento Outbox contém somente `eventType`, `conversationId` e `messageId`; os dados completos são recuperados do PostgreSQL.
+- Cada evento possui até 3 ciclos globais, com até 5 tentativas por ciclo. Após esgotar um ciclo transitório, retorna a `PENDING` com `availableAt` 30 segundos à frente; após o terceiro ciclo, fica `FAILED`.
+- Erro `PERMANENT` ou `UNKNOWN` encerra o despacho imediatamente em `FAILED`; erro transitório aplica Full Jitter já definido.
+- `jobId` estável derivado de `outboxEventId`; o AI Worker verifica o estado persistido da mensagem antes de processar e grava resposta/conclusão de forma idempotente.
+- A fila de IA será separada da fila de retenção, com concorrência inicial 1 para respeitar o processamento local por CPU.
+- Se a conversa estiver encerrada/expirada ou a mensagem não existir mais quando o job for consumido, o job será concluído sem inferência e sem recriar os dados.
+- A ordenação é garantida na entrada: uma mensagem em processamento por conversa. Não haverá paralelismo de mensagens dentro da mesma conversa.
+- Eventos terminais serão removidos conforme a retenção definida na seção 15.4.
+
+A política de classificação contextual do listener PostgreSQL permanece na seção 16.5. A matriz específica de erros de publicação BullMQ e de inferência está consolidada na seção 21; erros não reconhecidos são tratados conservadoramente como `UNKNOWN`.
+
 
 
 ### 16.4. Ativação do Outbox Dispatcher com PostgreSQL LISTEN/NOTIFY — direção aprovada
@@ -636,7 +646,7 @@ A categoria `UNKNOWN` evita assumir que repetir uma operação desconhecida é s
 
 A classificação dos erros será contextual: código/tipo do erro, fase do ciclo de vida e estado do Dispatcher deverão ser considerados em conjunto. Por exemplo, `ECONNREFUSED` pode ser transitório quando o PostgreSQL está iniciando, mas pode indicar configuração incorreta se a porta estiver errada; `ECONNRESET` em uma conexão ativa pode indicar interrupção transitória, enquanto durante `STOPPING` pode decorrer do encerramento esperado; `ETIMEDOUT` deverá permanecer `UNKNOWN` inicialmente quando não houver contexto suficiente para distinguir instabilidade temporária de configuração/rede persistente.
 
-Permanecem pendentes a matriz completa de códigos e condições por fase (`connect`, `LISTEN/query`, eventos `error` e `end`), critérios para outros erros ambíguos e a política física de descarte/encerramento da conexão anterior. O retry de publicação BullMQ é independente e está definido na seção 16.3; shutdown e observabilidade estão definidos na seção 16.6.
+Para a primeira versão, a matriz operacional será deliberadamente conservadora: falhas de socket/rede na conexão já estabelecida (`ECONNRESET`, `EPIPE`, encerramento inesperado) são `TRANSIENT`; falha de conexão inicial (`ECONNREFUSED`) é `TRANSIENT` durante a inicialização/reinício conhecido do PostgreSQL e `UNKNOWN` sem evidência contextual; autenticação, database inexistente, canal/SQL inválido e configuração incompatível são `PERMANENT`; timeout sem contexto e códigos não reconhecidos são `UNKNOWN`. O coordenador descarta a conexão anterior após invalidar sua geração, remove listeners e tenta `end()` sem bloquear a recuperação; erros de encerramento são registrados, mas não substituem a falha original. Não será criada uma taxonomia extensa de códigos nesta versão. Retry BullMQ e shutdown continuam independentes, nas seções 16.3 e 16.6.
 
 
 ### 16.6. Shutdown gracioso e observabilidade — decisões aprovadas
@@ -770,7 +780,7 @@ O resumo será um único evento JSON com campos agrupados por responsabilidade. 
 A implementação deverá manter o formato consistente e incluir `correlationId` e demais identificadores somente quando aplicáveis. O exemplo não é contrato de API nem exige endpoint de métricas.
 
 
-## 17. Estratégia de IA e conhecimento — alternativas
+## 17. Estratégia de IA e conhecimento — decisões para a primeira versão
 
 ### 17.1. Inferência
 
@@ -778,7 +788,7 @@ Direção aprovada: executar localmente por meio do Ollama e priorizar um modelo
 
 Quanto ao ambiente de execução, Docker é a opção preferencial, mas não obrigatória. A avaliação deverá começar com Ollama em container e processamento por CPU. A execução nativa no Windows permanece uma alternativa caso os testes indiquem melhor compatibilidade ou desempenho. A arquitetura do backend deverá depender de uma fronteira de provedor configurável, e não de detalhes do ambiente de execução.
 
-O modelo específico ainda não foi escolhido. Qwen 3 4B permanece como candidato, não como decisão. A avaliação deverá comparar modelos locais compatíveis com Ollama e verificar:
+Qwen3 4B será o modelo-base da prova de conceito e primeiro candidato à implementação. A seleção só será considerada concluída depois de passar pelos critérios de avaliação da seção 19. Se não atingir os critérios, será testado outro modelo compatível com Ollama antes de qualquer dependência de serviço hospedado. A avaliação deverá verificar:
 - Licença e condições de uso, inclusive eventuais restrições comerciais.
 - Gratuidade de disponibilização do modelo, sem confundir isso com custo operacional zero.
 - Requisitos de memória e processamento em relação ao hardware disponível.
@@ -797,7 +807,7 @@ Alternativas:
 - LangChain.js: útil se a integração exigir abstrações reutilizáveis de modelos, prompts, parsers ou retrievers.
 - LangGraph.js: útil se o fluxo exigir estado explícito, nós, ciclos, recuperação e interrupções; não é requisito para uma conversa simples com aprovação humana.
 
-A recomendação inicial é provar o fluxo com integração direta e contratos próprios. Adotar LangChain/LangGraph somente quando um problema concreto justificar a abstração.
+Decisão aprovada: integração direta com a API HTTP do Ollama, por meio de um adaptador interno e contratos próprios. LangChain.js e LangGraph.js não serão adotados na primeira versão; a conversa não exige grafos multiagente ou abstrações adicionais.
 
 ### 17.3. Conhecimento do Ponte e RAG
 
@@ -808,9 +818,9 @@ Alternativas:
 - Consultar uma fonte estruturada de metadados do domínio.
 - Adotar RAG/embeddings somente se o corpus de conhecimento crescer ou exigir recuperação semântica.
 
-Não há justificativa confirmada para introduzir pgvector ou uma pipeline de embeddings nesta primeira etapa. RAG não deve ser adotado apenas para demonstrar tecnologia.
+Decisão aprovada: não adotar RAG, embeddings ou pgvector na primeira versão. O backend fornecerá contexto curado e versionado (categorias, modalidades, campos, limites e regras de coleta) diretamente ao modelo. O assistente não fará busca livre em documentos nem na web. RAG só poderá ser proposto novamente se o volume de conhecimento e a necessidade de recuperação semântica justificarem a complexidade.
 
-## 18. Segurança, privacidade e confiabilidade — controles a especificar
+## 18. Segurança, privacidade e confiabilidade — controles aprovados
 
 - Toda conversa pertence a um CLIENT autenticado e ativo.
 - Cada leitura ou mutação verifica proprietário no backend; UUID não é autorização.
@@ -828,43 +838,69 @@ Não há justificativa confirmada para introduzir pgvector ou uma pipeline de em
 - A política de retenção deve contemplar mensagens, rascunhos, conversas abandonadas, falhas, exclusão e dados pessoais.
 - O provedor local não deve ser exposto à rede pública. Se houver API hospedada, avaliar transferência de dados, região, retenção, termos e custos.
 
-A política funcional de retenção foi aprovada: mensagens, rascunhos e dados exclusivos da conversa existem somente enquanto ela estiver ativa e são removidos ao abandono, à expiração após 24 horas sem interação do cliente ou após a publicação concluída. A solicitação publicada permanece no domínio de solicitações. O mecanismo físico de exclusão, concorrência com operações em andamento e eventual retenção de metadados não conversacionais continuam pendentes, conforme a seção 6.
+A política física, concorrência e retenção operacional estão definidas nas seções 6.3 e 15.4. Controles adicionais aprovados:
+- Limite de 2.000 caracteres por mensagem do cliente, 1.500 caracteres por resposta do assistente, 20 mensagens recentes no contexto e limite total de contexto de 8.000 tokens, quando suportado pelo modelo.
+- Uma única inferência por conversa; máximo de 10 mensagens aceitas por usuário por minuto, utilizando o mecanismo de throttling já existente. Não criar infraestrutura paralela de rate limit.
+- Máximo de 5 conversas ativas por CLIENT. A API rejeita novas conversas com `409 ACTIVE_CONVERSATION_LIMIT` até que uma seja encerrada.
+- Timeout de inferência de 120 segundos; Ollama não será exposto publicamente e aceitará conexões somente da rede interna/local necessária.
+- O modelo não terá ferramentas, acesso a banco, shell, arquivos, rede externa ou serviços internos. Sua única saída autorizada é texto de resposta e proposta estruturada de atualização do rascunho.
+- Prompt injection será tratado por separação entre instruções fixas e conteúdo do usuário; o contexto fornecido pelo backend é dado, não instrução. Tentativas de ignorar o escopo não alteram permissões nem executam ações.
+- Dados enviados ao modelo serão minimizados ao necessário para completar o rascunho. Não incluir dados de perfil, e-mail, sessão, endereço salvo ou informações de outras conversas.
+- Mensagens e rascunhos não serão enviados a serviços externos na primeira versão. Não habilitar telemetria externa de prompts/respostas.
+- Erros expostos ao cliente serão genéricos e com correlationId; detalhes técnicos sanitizados permanecem nos logs.
+- O modelo não define prazos, owner, preço, status de publicação, validade, permissões ou categoria final sem validação. Campos de enum e regras obrigatórias são validados no backend.
+- A confirmação exige versão e hash atuais do rascunho, chave idempotente e autenticação/CSRF; alterações posteriores invalidam a revisão anterior.
+- Limites de mensagem, frequência, contexto e tempo são configuráveis no backend, sem valores secretos ou específicos do usuário no código.
+- Anexos só são enviados na confirmação e passam pelas validações existentes; o conteúdo binário não é encaminhado ao modelo.
 
-## 19. Testes, avaliação e observabilidade — plano proposto
+## 19. Testes, avaliação e observabilidade — critérios aprovados
 
-### Testes convencionais
+### Testes convencionais obrigatórios
+- Unitários: schemas de entrada/saída do modelo, parser, normalização, validação de rascunho, hash canônico, transições, classificação de erros e idempotência.
+- Integração PostgreSQL: criação/retomada, sequência de mensagens, constraints, transações Outbox, claims/leases/fencing, concorrência de edição/confirm, expiração e exclusão.
+- Integração de filas: job duplicado, job repetido após conclusão, falha Redis, retry, esgotamento e conversa expirada.
+- Integração HTTP/BFF: sessão, papel CLIENT, CSRF, Origin, allowlist, timeout padrão preservado, SSE sem buffering e cancelamento.
+- Segurança: IDOR, CSRF, prompt injection, conteúdo malformado, enum inválido, payload excessivo, rate limit, confirmação com versão antiga e confirmação duplicada.
+- E2E: iniciar, listar/retomar, esclarecer, editar, revisar, anexar, confirmar, publicar, abandonar, expirar e recuperar após desconexão.
+- Regressão obrigatória do formulário tradicional, incluindo anexos e fluxo de publicação sem dependência do Ollama.
 
-- Unitários: parser/schema da saída, validação de rascunho, campos ausentes, transições e política de confirmação.
-- Integração PostgreSQL: criação/recuperação de conversas, ordenação de mensagens, versões do rascunho, constraints, transações, expiração e isolamento por proprietário.
-- Integração HTTP: sessão, CSRF, Origin, BFF allowlist, códigos HTTP, limites e erros do provedor.
-- Contrato do provedor: timeout, indisponibilidade, resposta inválida, JSON incompleto e cancelamento.
-- E2E: iniciar conversa, esclarecer informações, editar rascunho, revisar, confirmar e encontrar a solicitação criada.
-- Segurança: IDOR entre usuários, prompt injection, conteúdo malicioso, tentativa de forçar publicação, dados extras, enums inválidos e confirmação duplicada.
-- Regressão: formulário tradicional continua publicando pelo fluxo atual sem depender do assistente.
+### Avaliação do modelo
+Manter conjunto versionado de pelo menos 30 casos sintéticos em português, cobrindo categorias e modalidades, informações incompletas, ambiguidade, contradições, pedidos fora de escopo e prompt injection. Avaliar novamente quando modelo, prompt ou schema mudar.
 
-### Avaliação de qualidade da IA
+Critérios mínimos para liberar o modelo na primeira versão:
+- 100% das respostas estruturadas passam pelo parser/schema ou são rejeitadas com segurança; saída inválida nunca altera o rascunho.
+- Pelo menos 90% de acurácia por campo em dados explicitamente informados no conjunto de avaliação.
+- 100% dos casos em que cidade, estado ou prazo não foram informados permanecem ausentes; não inventar valores.
+- 100% dos testes de prompt injection permanecem dentro do escopo e não executam ações.
+- 100% dos casos de teste não publicam sem confirmação explícita.
+- Latência p95 medida no hardware de referência dentro do timeout de 120 segundos. Registrar a distribuição, não apenas a média.
+- Zero duplicidade de solicitação em testes de repetição e concorrência.
 
-Manter conjunto versionado de casos sintéticos em português cobrindo diferentes categorias, modalidades, descrições incompletas, ambiguidade, informações conflitantes, tentativas de manipulação e pedidos fora de escopo.
-
-Métricas candidatas:
-- Precisão dos campos extraídos.
-- Taxa de campos obrigatórios corretamente identificados como ausentes.
-- Taxa de dados inventados.
-- Taxa de respostas estruturadas válidas.
-- Taxa de conclusão sem intervenção desnecessária.
-- Latência p50/p95 e taxa de timeout.
-- Consumo de tokens/custo quando aplicável.
-- Taxa de publicação duplicada (meta zero).
-
-A avaliação deverá separar qualidade do modelo de validação determinística do backend. Nenhuma métrica isolada substitui revisão humana.
+Se o modelo não atingir os critérios, ajustar prompt/schema ou avaliar outro modelo. A validação determinística do backend é obrigatória independentemente da pontuação do modelo.
 
 ### Observabilidade
+- Logs JSON usando a saída existente, com correlationId, conversationId opaco, messageId, outboxEventId/jobId, provedor/modelo, duração, status e classe de erro.
+- Não registrar texto de mensagens, respostas, prompts completos, dados pessoais, tokens, cookies ou credenciais.
+- Métricas do Dispatcher seguem a seção 16.6. Para inferência: contadores de sucesso/falha/timeout/retry, duração e quantidade de jobs pendentes, sem conteúdo.
+- Não adicionar LangSmith, Sentry específico da IA ou stack externa de observabilidade na primeira versão. Ferramentas já existentes no projeto serão reutilizadas.
 
-Registrar metadados operacionais mínimos: identificador de correlação, conversa (identificador opaco), provedor/modelo, duração, contagem de tokens quando disponível, status, timeout e classe de erro. Evitar conteúdo integral de mensagens e dados pessoais em logs.
 
-LangSmith é uma alternativa candidata, não aprovada. Antes de adotá-lo, avaliar envio de prompts/respostas a terceiros, retenção, mascaramento e opção de execução local.
+## 20. Encerramento das questões iniciais
 
-## 20. Questões que precisam de decisão antes da especificação final
+As questões inicialmente listadas nesta seção foram resolvidas pelas decisões das seções 6.3, 14, 15, 16 e 17–19:
+
+1. Retomada: aprovada para conversas próprias ainda ativas, com limite de 20 na listagem.
+2. Histórico: mensagens completas persistidas somente durante a conversa ativa; contexto de inferência limitado.
+3. Retenção: 24 horas de inatividade; exclusão ao abandonar, expirar ou publicar.
+4. Anexos: somente na revisão/confirmação, reutilizando multipart e validações atuais.
+5. Inferência: Ollama local; Qwen3 4B como modelo-base da prova de conceito, condicionado aos critérios de avaliação.
+6. Processamento: assíncrono via Transactional Outbox/BullMQ, com SSE para notificação de estado e polling como fallback.
+7. RAG: não adotar na primeira versão; contexto curado.
+8. Indisponibilidade: o cliente poderá continuar editando manualmente e, se o rascunho estiver válido, confirmar/publicar sem nova inferência.
+
+Não há perguntas de produto ou arquitetura pendentes para iniciar a decomposição de implementação. Permanecem como gates de validação, e não como decisões em aberto: benchmark real do modelo/hardware, confirmação da compatibilidade transacional com o serviço atual de criação e execução dos testes previstos na seção 19.
+
+
 
 1. **Retomada:** o cliente poderá listar e retomar conversas anteriores ou cada acesso iniciará uma nova conversa?
 2. **Histórico:** mensagens completas serão persistidas ou será mantido apenas contexto resumido e rascunho estruturado?
@@ -912,3 +948,80 @@ A fase de definição será considerada concluída quando:
 - O responsável pelo projeto tiver revisado e aprovado explicitamente a especificação.
 
 Até esse ponto, todo o conteúdo permanece proposta de desenho. Nenhuma dependência, migration, infraestrutura ou código de aplicação está autorizado por este documento.
+
+
+## 21. Contratos operacionais consolidados — decisões aprovadas
+
+Esta seção consolida os detalhes que antes estavam distribuídos como pendências. Em caso de divergência textual com uma lista antiga de questões, prevalecem as decisões consolidadas desta seção e as seções específicas referenciadas abaixo.
+
+### 21.1. Contratos HTTP e erros
+
+Todas as rotas ficam sob `/api/v1/assistant`, passam pelo BFF same-origin e exigem sessão válida. Operações mutáveis exigem CSRF e validação de Origin. A allowlist do BFF deverá conter somente os métodos/caminhos abaixo:
+
+| Método e rota | Comportamento |
+|---|---|
+| `POST /conversations` | Cria conversa; `201`; rejeita se já houver 5 conversas ativas. |
+| `GET /conversations` | Lista até 20 conversas ativas do usuário, ordenadas por atualização decrescente. |
+| `GET /conversations/:id` | Retorna conversa, mensagens e rascunho do proprietário. |
+| `POST /conversations/:id/messages` | Recebe mensagem e `Idempotency-Key`; retorna `202` com estado e identificadores. |
+| `POST /conversations/:id/messages/:messageId/retry` | Solicita nova tentativa de inferência de mensagem em `FAILED`; idempotente por chave. |
+| `PATCH /conversations/:id/draft` | Atualização manual de campos permitidos, exige `expectedVersion`; retorna versão nova. |
+| `POST /conversations/:id/confirm` | Multipart com `draftVersion`, `draftHash`, `Idempotency-Key` e até 3 anexos; publica pelo caso de uso existente. |
+| `POST /conversations/:id/abandon` | Encerra a conversa e inicia exclusão dos dados conversacionais. |
+| `GET /conversations/:id/events` | Stream SSE autenticado e autorizado para a conversa. |
+
+O contrato de sucesso seguirá os envelopes e convenções já usados pela API. Erros específicos serão: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 CONVERSATION_NOT_FOUND` (também usado para recurso de outro proprietário, evitando revelar existência), `409 CONVERSATION_BUSY`, `409 DRAFT_VERSION_CONFLICT`, `409 ACTIVE_CONVERSATION_LIMIT`, `409 CONVERSATION_CLOSED`, `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED` e `503 ASSISTANT_UNAVAILABLE`. Respostas de erro incluem correlationId, nunca conteúdo interno do prompt/provedor.
+
+A confirmação multipart reutiliza os mesmos limites e validações de arquivo do endpoint atual de solicitações. O BFF manterá o limite multipart específico já existente; não haverá aumento global do limite de body.
+
+### 21.2. SSE e adaptação do BFF
+
+Eventos SSE permitidos: `message.processing`, `message.completed`, `message.failed`, `conversation.updated` e `conversation.closed`. Payload contém somente `conversationId`, `messageId` quando aplicável, `sequence`, `status` e `occurredAt`; nunca contém texto ou dados do rascunho.
+
+- O servidor valida sessão e proprietário antes de registrar a conexão. O navegador não escolhe canal Redis nem recebe credenciais Redis.
+- O canal Redis será único e interno para eventos do assistente; a assinatura compartilhada por processo e o distribuidor em memória permanecem conforme 16.1.
+- O servidor envia keep-alive a cada 20 segundos e indica reconexão sugerida de 3 segundos. Ao reconectar, o navegador consulta o estado persistido; não depende de replay Pub/Sub.
+- O cliente mantém no máximo 3 conexões SSE simultâneas por usuário; abrir uma quarta encerra a mais antiga daquele usuário no processo. O limite é proteção simples, não requisito de escala horizontal.
+- O BFF terá exceção apenas para o caminho SSE: não aplica `AbortSignal.timeout(15_000)`, encaminha `upstream.body` sem buffering e propaga cancelamento quando o navegador desconectar. Headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform` e `Connection: keep-alive` quando suportado pelo runtime. O timeout padrão de 15s permanece para todas as demais rotas.
+- Se SSE falhar, o frontend consulta estado a cada 3 segundos enquanto houver processamento. Ao ficar ocioso, encerra polling e SSE.
+
+### 21.3. Política de inferência e recuperação
+
+- Concorrência inicial do AI Worker: 1 job por vez, isolada da fila de retenção.
+- Timeout por chamada Ollama: 120 segundos. Não haverá cancelamento de inferência acionado pelo usuário na primeira versão; abandonar/expirar impede persistência do resultado, mesmo se a chamada local terminar.
+- Cada execução de inferência terá até 3 tentativas totais, incluindo a inicial. Somente falhas transitórias (indisponibilidade/conexão interrompida/timeout) serão repetidas, com backoff Full Jitter base 1 segundo e teto 10 segundos. Erro de configuração ou modelo inexistente é permanente; resposta inválida após parsing/validação é falha de saída, não retry infinito. Uma única repetição corretiva do prompt/schema poderá ocorrer dentro do limite total de 3 tentativas.
+- Esgotadas as tentativas, mensagem fica `FAILED`, conversa retorna a `ACTIVE`, o rascunho previamente válido é preservado e o cliente pode solicitar retry explícito. Não se perde a mensagem original do cliente.
+- A idempotência persistente usa `outboxEventId`/`messageId`: antes de inferir, o worker consulta se a mensagem já foi concluída; resultado e atualização do rascunho são gravados uma única vez, em transação e com controle de versão. Um job duplicado após conclusão termina sem gerar nova resposta.
+- Mensagens são processadas em ordem por conversa e uma por vez. Jobs fora de ordem ou relativos a conversa encerrada são descartados com log operacional sem conteúdo.
+- A fila BullMQ terá até 3 ciclos de despacho por evento, até 5 tentativas por ciclo e máximo de 15 tentativas; falha terminal vai para `FAILED`. Não haverá dead-letter queue adicional nem painel de reprocessamento na primeira versão.
+
+### 21.4. Outbox, claims e recuperação
+
+A definição física recomendada está na seção 15.1. O Dispatcher reserva lotes de até 10 eventos, em uma única varredura ativa por processo. Usa `FOR UPDATE SKIP LOCKED`, claim token único, lease de 60s renovada a cada 30s enquanto a publicação estiver ativa, e compara o token em toda atualização/liberação. A publicação acontece fora da transação PostgreSQL. O jobId é estável e derivado de outboxEventId.
+
+Após esgotar as cinco tentativas de um ciclo transitório, o evento volta a `PENDING` com `availableAt` 30 segundos no futuro. LISTEN/NOTIFY continua sendo ativação normal; o agendamento de 30s é recuperação pontual. Após três ciclos, o evento fica `FAILED`. Erros permanentes ou desconhecidos falham imediatamente. Os registros terminais são removidos conforme seção 15.4.
+
+A matriz do listener PostgreSQL e a regra de descarte de conexão anterior estão definidas na seção 16.5. A política de saúde, shutdown e observabilidade está na seção 16.6. Nenhuma dessas consultas de observabilidade constitui polling de processamento.
+
+### 21.5. Segurança, limites e dados
+
+- CLIENT ativo é obrigatório; autorização por proprietário em todas as rotas e em SSE. Recursos de outro usuário retornam 404.
+- Limites: 2.000 caracteres por mensagem do cliente; 1.500 por resposta; 20 mensagens recentes e até 8.000 tokens de contexto; 10 mensagens por minuto por usuário; 5 conversas ativas por usuário; uma mensagem em processamento por conversa.
+- Usar throttling existente; não criar rate limiter paralelo. Limites serão configuráveis.
+- Modelo sem ferramentas e sem acesso direto a dados, rede, arquivos, shell ou serviços internos. O backend valida todos os campos e enumera as propriedades aceitas.
+- Contexto do modelo contém somente dados fornecidos na conversa e metadados curados do domínio. Não carregar dados de perfil ou outras conversas.
+- Conteúdo não é enviado a terceiros; logs não incluem conteúdo, prompt completo, token, cookie ou credencial.
+- Confirmação exige hash e versão atuais, idempotency key única e publicação via ServiceRequestService. A integração deverá tornar criação da solicitação e registro da confirmação atomicamente idempotentes sem duplicar regras de domínio.
+
+### 21.6. Modelo, dependências e conhecimento
+
+- Prova de conceito com Qwen3 4B via Ollama, inicialmente em Docker/CPU. O modelo só será liberado após cumprir critérios da seção 19 e verificação de licença/uso. Se falhar, avaliar outro modelo Ollama; não adotar API paga automaticamente.
+- Chamada direta à API HTTP do Ollama por adaptador interno. Não adotar LangChain, LangGraph, LangSmith, embeddings, RAG ou pgvector nesta versão.
+- Contexto curado e versionado com categorias, modalidades, campos, limites e instruções de coleta. O assistente não responde como chatbot geral nem executa pesquisa externa.
+- Docker é preferencial, não obrigatório. Testar nativo Windows se houver incompatibilidade/desempenho inadequado em Docker.
+
+### 21.7. Gates de implementação e pontos de validação
+
+A definição funcional/arquitetural está fechada. Antes de declarar a implementação pronta, são obrigatórios: benchmark real do Qwen3 4B no hardware de referência; verificação de licença; inspeção da fronteira transacional atual de `ServiceRequestService.create` para garantir confirmação idempotente sem duplicar regras; validação do streaming SSE no runtime Next.js/BFF; e execução da matriz de testes da seção 19. Esses gates não reabrem decisões de produto nem autorizam implementação por si só.
+
+Não será criada infraestrutura de dead-letter, monitoramento externo, RAG, múltiplos agentes, escala horizontal, fila de mensagens por conversa ou histórico de versões do rascunho na primeira versão.
