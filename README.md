@@ -117,6 +117,3 @@ ChatGPT e GitHub Copilot (Copilot SDK no VS Code) foram usados como apoio à pes
 - Notificações são internas; não há envio por e-mail, SMS ou push.
 - A API não possui interface interativa Swagger/OpenAPI.
 
-## Origem
-
-Desafio técnico para Desenvolvedor Full Stack Júnior, desenvolvido e ampliado como projeto de portfólio.
