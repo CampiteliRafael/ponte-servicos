@@ -158,6 +158,7 @@ A branch de trabalho deve ser criada a partir da referência atualizada da base.
 
 
 - [FEAT-009 — Ocorrências, cancelamentos e decisões administrativas](./FEAT-009-occurrences-and-cancellations.md) — IN_REVIEW.
+  - [TASK-018 — Fundação persistente de ocorrências e cancelamentos](./TASK-018-occurrences-cancellations-persistence.md) — DONE.
 
 - [FEAT-008 — Experiência inicial pública e área privada](./FEAT-008-public-and-private-home.md) — IN_REVIEW.
 
