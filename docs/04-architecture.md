@@ -119,7 +119,7 @@ O Staging não é fonte de reconciliação financeira real. Não implementar um 
 
 ### 8.0. Admissão global Argon2id (TASK-012 integrada)
 
-A implementação integrada utiliza locks consultivos de sessão do PostgreSQL como semáforo compartilhado entre instâncias: quatro slots globais de execução, oito slots globais de espera e prazo máximo de dois segundos. A operação de verificação mantém a conexão/lock durante o Argon2id e libera em `finally`; a desconexão libera locks automaticamente. A CI da main #46307471756 passou; o teste de concorrência real entre instâncias e o teste de carga permanecem pendentes. Consulte ADR-0017.
+A implementação integrada utiliza locks consultivos de sessão do PostgreSQL como semáforo compartilhado entre instâncias: quatro slots globais de execução, oito slots globais de espera e prazo máximo de dois segundos. A operação de verificação mantém a conexão/lock durante o Argon2id e libera em `finally`; a desconexão libera locks automaticamente. As regressões de concorrência entre instâncias/pools PostgreSQL independentes foram aprovadas nas validações registradas da TASK-012 (PR #18/CI #185 e PR #19/CI #189). A CI atual da `main` também passou. O teste de carga e a calibração no runtime operacional representativo permanecem pendentes. Consulte ADR-0017.
 
 ### 8.1. Aprovadas
 
@@ -143,15 +143,14 @@ A implementação integrada utiliza locks consultivos de sessão do PostgreSQL c
 
 ### 8.3. Pendentes
 
-As decisões abaixo permanecem para a implementação e não devem ser presumidas:
-- Escolha entre Route Handlers e rewrites no BFF, URL interna concreta da API, topologia de rede, configuração de proxy confiável/identificação de IP e CORS conforme os ambientes.
-- Endpoint de obtenção do token CSRF, nome do cabeçalho próprio e allowlist concreta de Origins por ambiente.
-- Detalhes técnicos para revogação imediata transacional, endpoint para encerrar outras sessões, rotação/anti-reuso do identificador e limpeza de sessões expiradas ou revogadas.
-- Medição do custo operacional do baseline Argon2id (implementação validada na TASK-009/CI #116), controles de admissão/concorrência do login e mecanismo local restrito para disponibilizar links de verificação e recuperação; limites específicos contra abuso desses fluxos.
-- Valores numéricos da progressão de bloqueios temporários de autenticação, distintos dos limiares de alerta já aprovados.
-- Topologia de execução dos workers, políticas de retry/backoff, retenção de jobs, monitoramento e eventual uso de outbox.
-- Estratégia de hospedagem e deploy, ferramentas de testes unitários/integração/E2E e versões específicas das dependências.
-- Contratos, DTOs e rotas definitivas da API, que serão registrados a partir da implementação real.
+As decisões e validações abaixo ainda dependem de ambiente ou evolução futura e não devem ser presumidas como concluídas:
+- Topologia de rede de produção, URL interna concreta da API, configuração efetiva de proxy confiável/identificação de IP e validação de CORS conforme os ambientes. O BFF atual utiliza Route Handlers; a confiança em ingress/CIDRs precisa ser validada na implantação.
+- Allowlist concreta de Origins por ambiente e validação operacional da cadeia de proxy. O endpoint `GET /api/v1/auth/csrf` e o cabeçalho `X-CSRF-Token` já estão implementados.
+- Rotação/anti-reuso do identificador de sessão permanece fora do escopo implementado; revogação de sessão, encerramento de outras sessões e limpeza de sessões expiradas/revogadas já possuem implementação.
+- Teste de carga/calibração do Argon2id e validação operacional dos controles de admissão; fluxos reais de verificação e recuperação de e-mail permanecem desativados por decisão aprovada.
+- Topologia e políticas específicas de processamento da AI Assistant (FEAT-010), incluindo Outbox, Dispatcher, fila dedicada e worker de inferência, permanecem planejadas. O worker BullMQ atual executa os ciclos recorrentes de retenção e prazos dos domínios existentes.
+- Estratégia de hospedagem e deploy continua dependente do ambiente de publicação.
+- Os contratos e rotas efetivamente implementados estão registrados em `docs/06-api-guidelines.md`; não há interface interativa Swagger/OpenAPI nesta versão.
 
 Cada decisão técnica relevante será registrada em `docs/adr/` com contexto, alternativas, decisão, consequências e estado.
 
