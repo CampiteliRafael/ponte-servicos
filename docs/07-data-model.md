@@ -1,6 +1,6 @@
 # Modelo de Dados
 
-> Status: modelo físico implementado para contas/perfis, tokens técnicos, sessões, controles de autenticação, solicitações, anexos, propostas, versões, contratações, pagamentos, tentativas e notificações internas. Ocorrências, mensagens e demais domínios conceituais permanecem sujeitos às Features correspondentes.
+> Status: modelo físico implementado para contas/perfis, tokens técnicos, sessões, controles de autenticação, solicitações, anexos, propostas, versões, contratações, pagamentos, tentativas, notificações internas, ocorrências, mensagens, anexos de ocorrência, decisões, auditorias, impedimentos, prazos, cancelamentos e reembolsos simulados. A AI Assistant (FEAT-010) ainda não possui persistência conversacional implementada.
 
 ## 1. Tecnologia de persistência aprovada
 
@@ -74,7 +74,7 @@ A tabela `account_admin_audits` registra cada transição administrativa efetiva
 - `reason`: justificativa obrigatória, aparada, entre 1 e 1000 caracteres.
 - `createdAt`: instante da operação.
 
-A gravação da auditoria, atualização do estado e revogação de sessões ocorre na mesma transação. As relações usam `ON DELETE RESTRICT`; os índices permitem consulta por alvo, ator e data. A retenção aprovada para auditoria é de 180 dias; rotina de limpeza ainda pendente. A tabela não possui campos dedicados para senha, cookie, token, e-mail ou IP; a justificativa é texto fornecido pelo administrador e não deve incluir segredos ou dados pessoais desnecessários.
+A gravação da auditoria, atualização do estado e revogação de sessões ocorre na mesma transação. As relações usam `ON DELETE RESTRICT`; os índices permitem consulta por alvo, ator e data. A retenção aprovada para auditoria é de 180 dias. O `AuthRetentionService.cleanupExpiredRecords()` implementa a exclusão em lotes limitados, dentro de transação, para auditorias administrativas e de sessão, além dos demais registros de autenticação cobertos pelo serviço; o worker BullMQ agenda a execução recorrente. A tabela não possui campos dedicados para senha, cookie, token, e-mail ou IP; a justificativa é texto fornecido pelo administrador e não deve incluir segredos ou dados pessoais desnecessários.
 
 ### 3.4. Sessões (TASK-016)
 
@@ -195,7 +195,7 @@ A janela móvel de 15 minutos é calculada consultando os eventos vinculados ao 
 
 A migração HMAC deve operar em transação, sob coordenação PostgreSQL por identidade lógica, preservando o estado mais restritivo e reatribuindo eventos sem duplicar falhas. Alertas também são registros dependentes da versão HMAC e precisam ser migrados/reconciliados antes de remover a chave anterior. A chave anterior permanece até não haver registros dependentes, respeitando o mínimo de 24 horas após a rotação (ADR-0018).
 
-Os modelos e índices foram adicionados ao Prisma e às migrations `20261129220000_authentication_session_abuse_persistence` e `20261129240000_security_alert_query_index`. Os serviços de autenticação, transações, coordenação de locks e migração HMAC sob demanda estão integrados; validação Prisma/PostgreSQL e testes reais permanecem pendentes. A rotina de retenção/limpeza e a operação de rotação HMAC ainda não foram implementadas.
+Os modelos e índices foram adicionados ao Prisma e às migrations `20261129220000_authentication_session_abuse_persistence` e `20261129240000_security_alert_query_index`. Os serviços de autenticação, transações, coordenação de locks e migração HMAC sob demanda estão integrados. A CI da `main` executa migrations em PostgreSQL dedicado e valida o conjunto de testes; a operação de rotação HMAC em ambiente multi-instância representativo continua pendente. A retenção/limpeza de registros de autenticação está implementada em `AuthRetentionService` e é executada pelo worker recorrente.
 
 
 ## 5.1. Sessões e auditoria administrativa
