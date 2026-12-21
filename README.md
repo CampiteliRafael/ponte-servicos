@@ -93,7 +93,7 @@ Nunca configure esse teste para usar o banco principal. Consulte [Testes e CI](d
 ## Documentação
 
 - [Guia do Usuário](docs/13-user-guide.md): fluxos de cliente, prestador e administração.
-- [Assistente conversacional](docs/14-ai-assistant.md): proposta inicial de escopo, integração e definição arquitetural; ainda não aprovada para implementação.
+- [Assistente conversacional](docs/14-ai-assistant.md): especificação funcional e arquitetural aprovada; implementação planejada e ainda não iniciada (FEAT-010).
 - [Arquitetura](docs/04-architecture.md): módulos e decisões arquiteturais.
 - [Padrões da API](docs/06-api-guidelines.md): rotas, contratos e permissões.
 - [Modelo de dados](docs/07-data-model.md): entidades e relações.
