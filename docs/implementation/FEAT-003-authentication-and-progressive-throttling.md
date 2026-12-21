@@ -57,7 +57,7 @@ A TASK-012 foi concluída e integrada à `main` pelas PRs #14–#19. O gate glob
 - [x] Testes unitários, integração PostgreSQL/Redis, concorrência, segurança e jornadas HTTP executados: 182 testes aprovados em 29 arquivos.
 - [x] Documentação e registros de implementação atualizados com evidências da CI `46338549342`.
 
-## Pendências técnicas e riscos antes da implementação
+## Validações operacionais pendentes e riscos
 
 - Validar sob carga o limite de 32 respostas pendentes e o cancelamento/desconexão do atraso progressivo; unitários e integração HTTP já passaram, mas a carga representativa continua pendente.
 - Validar em testes de carga os limites aprovados de 4 verificações Argon2id simultâneas, fila de admissão de 8 requisições e espera máxima de 2 segundos; avaliar impacto em credenciais válidas.
@@ -260,7 +260,7 @@ A CI #392 (`46338549342`) concluiu com sucesso: migrations PostgreSQL, Prisma Cl
 
 - PR #24: https://github.com/CampiteliRafael/ponte-servicos/pull/24 — integrada à `main` em `c04e0be8ad2438bdf573365d76d5c3dcfe61e4ef`.
 - PRs temporárias #25 e #26: fechadas, sem merge; foram usadas apenas na investigação/validação E2E.
-- Ajustes complementares: `fix/FEAT-003-remaining-validation-post-merge`, criada a partir da `main` atualizada após o merge da PR #24. Nenhum ajuste complementar foi integrado.
+- A branch temporária `fix/FEAT-003-remaining-validation-post-merge` não foi integrada como branch/PR. Entretanto, a regressão equivalente para ator CLIENT sem permissão e repetição de bloqueio/desbloqueio está presente no arquivo `apps/api/src/auth/authentication-http.integration.spec.ts` da `main` atual; a CI #1275 também passou no SHA `1859e52085ac286373ee9a4aa5130aefc9adf280`. A origem exata da incorporação desses testes deve ser consultada no histórico de commits se for necessário rastrear a proveniência.
 
 
 ## Atualização pós-merge — 2026-11-30
