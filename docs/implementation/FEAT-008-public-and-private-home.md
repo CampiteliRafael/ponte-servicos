@@ -24,7 +24,7 @@ Não inclui criação de módulos administrativos, mudança de permissões, nova
 - [x] Inspeção visual em navegador desktop, tablet e mobile.
 - [x] Contraste de texto e foco por teclado da landing verificados automaticamente.
 - [ ] Revisão WCAG 2.2 AA completa, incluindo zoom e tecnologia assistiva.
-- [ ] CI aprovada para o SHA final da branch.
+- [x] CI da `main` aprovada no SHA `1859e52085ac286373ee9a4aa5130aefc9adf280` (CI #1275).
 
 ## Alterações
 
@@ -57,7 +57,7 @@ Não inclui criação de módulos administrativos, mudança de permissões, nova
 - [x] E2E Chromium
 - [x] Verificação automatizada de contraste e foco da home pública
 - [x] Build web/API
-- [ ] CI executado no SHA final da branch
+- [x] CI executada na `main` (CI #1275; SHA `1859e52085ac286373ee9a4aa5130aefc9adf280`)
 
 ## Limitações e riscos
 
@@ -69,7 +69,7 @@ Não inclui criação de módulos administrativos, mudança de permissões, nova
 ## Evidências
 
 - Implementação original integrada à `main` pela PR #48.
-- Esta branch registra verificações locais complementares de contraste e foco; a CI do SHA final ainda está pendente.
+- A implementação original foi integrada à `main` pela PR #48. As verificações complementares e os seletores/testes descritos neste registro estão presentes na árvore atual. A CI #1275 da `main` concluiu com sucesso, incluindo testes e E2E. A revisão completa WCAG 2.2 AA, incluindo zoom e leitor de tela, permanece pendente.
 
 
 ## Atualização da validação local — 2026-12-01
@@ -95,7 +95,7 @@ Na branch `feat/FEAT-008-final-validation`, iniciada a partir do estado atual da
 - O indicador de foco da marca não estava coberto pelo estilo de foco do produto; agora usa contorno de 3 px com contraste adequado em superfícies claras. O CTA claro sobre fundo escuro usa `--home-accent`.
 - O novo cenário E2E verifica contraste do texto e foco por teclado tanto na marca quanto no CTA.
 - A execução completa `pnpm test:e2e`, em Chromium e com banco isolado, passou com 15 testes em 1 worker.
-- A revisão completa WCAG 2.2 AA, incluindo zoom e leitor de tela, permanece pendente. A feature continua `IN_REVIEW` até a CI validar o SHA final da branch.
+- A revisão completa WCAG 2.2 AA, incluindo zoom e leitor de tela, permanece pendente. A Feature continua `IN_REVIEW` até essa avaliação de acessibilidade ser concluída.
 
 ## Atualização: shells e navegação persistente — 2026-12-01
 
