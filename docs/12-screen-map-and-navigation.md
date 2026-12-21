@@ -1,6 +1,6 @@
 # Mapa de Telas e Navegação
 
-> Status: atualizado em 2026-12-01 para registrar os shells compartilhados público e autenticado, navegação por papel e acesso contextual às notificações. CI no SHA final, zoom e tecnologia assistiva permanecem pendentes.
+> Status: inventário revisado contra `main` em 2026-12-21. A CI #1275 no SHA `1859e52085ac286373ee9a4aa5130aefc9adf280` concluiu as verificações automatizadas, incluindo E2E; revisão completa de acessibilidade WCAG 2.2 AA, zoom e tecnologia assistiva permanece pendente.
 > Escopo: aplicação web do MVP. Este documento organiza a experiência e não altera regras de negócio, permissões, estados ou prazos aprovados.
 
 ## 1. Objetivo
@@ -43,7 +43,7 @@ A autorização deve continuar sendo aplicada no backend. Ocultar links na inter
 
 ## 4. Inventário das rotas existentes
 
-Inventário obtido de `apps/web/src/app/**/page.tsx` na branch local `feat/mvp-final-delivery`.
+Inventário obtido de `apps/web/src/app/**/page.tsx` na `main` (commit `1859e52085ac286373ee9a4aa5130aefc9adf280`).
 
 | Rota | Tela | Perfil principal | Componente de tela | Situação observada |
 |---|---|---|---|---|
@@ -58,12 +58,12 @@ Inventário obtido de `apps/web/src/app/**/page.tsx` na branch local `feat/mvp-f
 | `/providers/[providerId]` | Perfil público do prestador | Cliente | `ProviderPublicProfile` | **Completo no acesso aprovado** — perfil público sem dados privados; acesso restrito a CLIENT conforme FEAT-006 |
 | `/profile` | Meu perfil profissional | Prestador | `ProviderProfileWorkspace` | **Completo no escopo atual** — edição, ativação/desativação e auditoria do perfil |
 | `/notifications` | Central de notificações | Usuários autenticados | `NotificationWorkspace` | **Completo** — lista/paginação; no restante da área autenticada, o cabeçalho oferece um popover com prévias, leitura e link para a central |
-| `/occurrences` | Minhas ocorrências | CLIENT e PROVIDER | Workspace de ocorrências | **Implementado** — listagem e abertura vinculada à contratação; jornada E2E integrada localmente |
-| `/occurrences/[occurrenceId]` | Detalhe da ocorrência | Partes autorizadas e ADMIN atribuído | Detalhe de ocorrência | **Implementado** — mensagens, evidências, decisões e revisão cobertas na jornada E2E local |
-| `/admin/occurrences` | Atribuição e fila administrativa | SUPER_ADMIN e ADMIN | Gestão administrativa de ocorrências | **Implementado** — atribuição exercitada no E2E; CI final pendente |
-| `/admin/users` | Consulta, bloqueio e revisão de usuários | ADMIN e SUPER_ADMIN | Gestão administrativa de usuários | **Implementado** — pesquisa, bloqueio, pedido de revisão e revogação cobertos na jornada E2E local |
+| `/occurrences` | Minhas ocorrências | CLIENT e PROVIDER | Workspace de ocorrências | **Implementado** — listagem e abertura vinculada à contratação; jornada E2E integrada; CI #1275 na `main` aprovada |
+| `/occurrences/[occurrenceId]` | Detalhe da ocorrência | Partes autorizadas e ADMIN atribuído | Detalhe de ocorrência | **Implementado** — mensagens, evidências, decisões e revisão cobertas na jornada E2E; CI #1275 na `main` aprovada |
+| `/admin/occurrences` | Atribuição e fila administrativa | SUPER_ADMIN e ADMIN | Gestão administrativa de ocorrências | **Implementado** — atribuição exercitada no E2E; CI #1275 na `main` aprovada |
+| `/admin/users` | Consulta, bloqueio e revisão de usuários | ADMIN e SUPER_ADMIN | Gestão administrativa de usuários | **Implementado** — pesquisa, bloqueio, pedido de revisão e revogação cobertos na jornada E2E; CI #1275 na `main` aprovada |
 | `/admin/accounts` | Gestão de administradores | SUPER_ADMIN | Gestão de contas ADMIN | **Implementação presente** — provisionamento e primeiro acesso cobertos no E2E; validação de todas as operações pendente |
-| `/account-review` | Solicitação/consulta de revisão de bloqueio | Usuário bloqueado | Revisão de conta | **Implementado** — pedido, código de consulta e decisão cobertos na jornada E2E local |
+| `/account-review` | Solicitação/consulta de revisão de bloqueio | Usuário bloqueado | Revisão de conta | **Implementado** — pedido, código de consulta e decisão cobertos na jornada E2E; CI #1275 na `main` aprovada |
 | `/auth/initial-password` | Troca de senha temporária | ADMIN e SUPER_ADMIN | Troca de senha inicial | **Implementado** — primeiro acesso exercitado no E2E local |
 
 **Observação:** a existência da rota não comprova cobertura de todos os estados nem aprovação da CI. As jornadas E2E validam o fluxo principal de ocorrências, bloqueio de conta e revisão. A gestão de identidade/ativação/desativação de contas ADMIN ainda não tem cobertura E2E de todas as operações.
