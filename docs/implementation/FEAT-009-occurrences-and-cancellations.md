@@ -14,7 +14,7 @@ Reembolsos reais não serão declarados concluídos sem confirmação do gateway
 
 ## Tasks
 
-- [x] TASK-018 — Fundação persistente de ocorrências e cancelamentos — IN_REVIEW.
+- [x] TASK-018 — Fundação persistente de ocorrências e cancelamentos — DONE.
 - [x] API de abertura, resposta, mensagens e anexos.
 - [x] Decisão, revisão, encerramento e auditoria administrativa.
 - [x] Cancelamento consensual e efeitos financeiros.
