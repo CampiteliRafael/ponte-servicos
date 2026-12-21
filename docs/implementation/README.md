@@ -173,8 +173,6 @@ A branch de trabalho deve ser criada a partir da referência atualizada da base.
   - [TASK-016 — Modelagem e persistência de sessões e proteção contra abuso](./TASK-016-authentication-session-abuse-persistence.md) — IN_PROGRESS.
   - [TASK-017 — Jornadas HTTP e interface de autenticação](./TASK-017-authentication-http-and-web-flows.md) — IN_PROGRESS.
 
-  - [TASK-007 — Integração da API e testes PostgreSQL](./TASK-007-api-database-integration.md) — DONE.
-  - [TASK-008 — CI e operação de migrações](./TASK-008-ci-and-migrations.md) — DONE.
 
 ## Features concluídas
 
