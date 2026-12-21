@@ -43,15 +43,15 @@ A tabela técnica de tokens existente não é utilizada por essas jornadas nesta
 - Não há fallback para `Referer`. Cookies mantêm `SameSite=Lax`, `Path=/`, sem `Domain`; cookie de sessão é HttpOnly. `Secure` é obrigatório em produção/HTTPS.
 - A validação de Origin permanece no NestJS mesmo com BFF; CORS não é habilitado no bootstrap da API porque o navegador não a acessa diretamente.
 
-O cliente web e os middlewares HTTP foram implementados na branch FEAT-003; testes unitários e HTTP foram criados, mas ainda não executados.
+O cliente web e os middlewares HTTP estão integrados à `main`. A CI #1275, no SHA `1859e52085ac286373ee9a4aa5130aefc9adf280`, concluiu com sucesso testes, build, Docker smoke test e E2E. Validações operacionais de infraestrutura e carga permanecem separadas das verificações automatizadas.
 
 ### Sessões e BFF
 
 O NestJS mantém autoridade de autenticação, validação de sessão, CSRF, autorização e casos de uso. O navegador acessa somente endpoints same-origin `/api/*` do Next.js. Route Handler BFF encaminha ao NestJS servidor-servidor e preserva cookies, múltiplos `Set-Cookie`, Origin, CSRF e a cadeia X-Forwarded-For somente quando `BFF_TRUSTED_INGRESS=true` e o ingresso confiável sobrescreve/anexa o IP real. A API exige `X-Internal-Api-Key`, validado em tempo constante contra `API_INTERNAL_SHARED_SECRET`; o segredo existe somente no servidor Next.js e na API, nunca no navegador ou repositório.
 
-O BFF aplica limite de corpo de 1 MiB, timeout de 15 segundos, sem retry automático e encaminhamento seletivo de cabeçalhos. A API também limita o parser JSON a 1 MiB. Em produção, `API_INTERNAL_URL` deve usar HTTPS e a API deve permanecer em rede privada. O ingresso diante do Next.js deve sobrescrever/anexar o IP real; a API só confia no peer BFF quando listado em `TRUSTED_PROXY_CIDRS`.
+O BFF aplica limite padrão de corpo de 1 MiB e timeout upstream de 15 segundos, sem retry automático. Para `POST /service-requests`, `POST /occurrences` e mensagens de ocorrência, o proxy permite até 16 MiB para acomodar uploads multipart; a exceção é restrita a essas rotas. O parser JSON da API mantém limite de 1 MiB. Em produção, `API_INTERNAL_URL` deve usar HTTPS e a API deve permanecer em rede privada. O ingresso diante do Next.js deve sobrescrever/anexar o IP real; a API só confia no peer BFF quando listado em `TRUSTED_PROXY_CIDRS`.
 
-A implementação está na branch FEAT-003; testes do proxy, credencial interna e integração HTTP foram adicionados, mas ainda não executados. A segmentação de rede deve ser validada no ambiente de implantação.
+A implementação do BFF e da credencial interna está integrada à `main`; a CI atual executa os testes automatizados do repositório. A segmentação de rede, HTTPS interno, configuração efetiva de ingress e CIDRs confiáveis ainda precisam ser validados no ambiente de implantação.
 
 ## 3. Dados e API
 
@@ -155,7 +155,7 @@ Este documento não representa certificação ou auditoria formal de segurança.
 ### Auditoria e alertas
 - Gerar alerta para 5 tentativas negadas em 5 minutos e alerta de prioridade elevada para 10 tentativas negadas em 15 minutos.
 - Bloqueio/desbloqueio de conta exige ADMIN/SUPER_ADMIN ativo, alvo CLIENT/PROVIDER e justificativa obrigatória; estado, revogação de sessões e auditoria são gravados na mesma transação.
-- Auditoria administrativa registra ator, alvo, ação, justificativa e instante, com retenção aprovada de 180 dias. Rotina de limpeza ainda pendente.
+- Auditoria administrativa registra ator, alvo, ação, justificativa e instante, com retenção aprovada de 180 dias. `AuthRetentionService.cleanupExpiredRecords()` executa a limpeza transacional em lotes limitados, acionada pelo worker BullMQ recorrente.
 - A contagem é independente por usuário e por IP.
 - Registrar alertas no PostgreSQL e disponibilizá-los na área administrativa, sem notificações externas no MVP.
 - A política progressiva de bloqueio temporário permanece definida no ADR-0013; parâmetros numéricos de progressão que não estejam expressos nesta documentação não devem ser presumidos.
@@ -188,9 +188,9 @@ A progressão é independente por chave de conta e IP. A penalidade ativa mais l
 - **Concorrência:** transações/atualizações atômicas no PostgreSQL e testes sob requisições simultâneas.
 - **Consumo de CPU:** dimensionar limite de admissão/concorrência para login e Argon2id independentemente da penalidade, preservando a alternativa B.
 - **Eficácia da penalidade:** atraso progressivo pós-confirmação de senha inválida está aprovado no ADR-0016; credenciais válidas não recebem atraso e a cadência não altera a penalidade do ADR-0013.
-- **Falha de infraestrutura:** PostgreSQL/HMAC/locks obrigatórios falham fechados. Limpeza/retention e testes de carga ainda precisam ser concluídos.
+- **Falha de infraestrutura:** PostgreSQL/HMAC/locks obrigatórios falham fechados. A limpeza de registros de autenticação está implementada; permanecem necessários testes de carga e validações operacionais representativas.
 
-Os alertas aprovados (5 tentativas negadas em 5 minutos; 10 em 15 minutos para prioridade elevada) são independentes dos limiares de penalidade. Os estados, eventos e alertas persistidos foram implementados parcialmente; testes PostgreSQL e rotina de retenção ainda estão pendentes. Os fluxos de verificação/recuperação não são implementados nesta entrega.
+Os alertas aprovados (5 tentativas negadas em 5 minutos; 10 em 15 minutos para prioridade elevada) são independentes dos limiares de penalidade. Os estados, eventos e alertas persistidos estão implementados e cobertos pelas verificações automatizadas executadas na CI da `main`, incluindo migrations PostgreSQL. A retenção dos registros cobertos está implementada no serviço de limpeza. Os fluxos reais de verificação/recuperação de e-mail permanecem desativados por decisão de escopo.
 
 
 ### Verificação de e-mail — TASK-011
@@ -207,7 +207,7 @@ O responsável aprovou, para orientar a implementação da proteção progressiv
 - Identificadores protegidos com HMAC-SHA-256 e chaves derivadas separadas por finalidade; endereço IP exato IPv4/IPv6, sem agrupamento de prefixo; cabeçalhos encaminhados somente de proxies explicitamente confiáveis.
 - Fail-closed quando o PostgreSQL estiver indisponível ou não for possível aplicar os controles obrigatórios com segurança.
 
-A ADR-0016 está Accepted. A espera limitada foi implementada com no máximo 32 respostas pendentes por instância, sem fila adicional, timeout máximo de 3 segundos, cancelamento em desconexão e HTTP 503 genérico na saturação. A rotação/versionamento HMAC foi aprovada no ADR-0018: uma chave ativa e uma anterior, migração atômica dos estados, gravação somente na versão ativa e retenção mínima de 24 horas após a rotação, estendida enquanto houver registros antigos. A derivação HMAC, normalização IPv4/IPv6, resolução de IP e persistência parcial de estados/eventos/alertas foram implementadas nesta branch; testes ainda não executados, migração HMAC concorrente e rotina de retenção/limpeza continuam pendentes.
+A ADR-0016 está Accepted. A espera limitada foi implementada com no máximo 32 respostas pendentes por instância, sem fila adicional, timeout máximo de 3 segundos, cancelamento em desconexão e HTTP 503 genérico na saturação. A rotação/versionamento HMAC foi aprovada no ADR-0018: uma chave ativa e uma anterior, migração atômica dos estados, gravação somente na versão ativa e retenção mínima de 24 horas após a rotação, estendida enquanto houver registros antigos. A derivação HMAC, normalização IPv4/IPv6, resolução de IP e persistência de estados/eventos/alertas estão integradas à `main`. A CI atual valida migrations e testes automatizados; a rotação operacional multi-instância e os testes de carga/calibração continuam pendentes. A retenção/limpeza de registros de autenticação está implementada.
 
 ## Integração de pagamentos Staging (FEAT-005)
 

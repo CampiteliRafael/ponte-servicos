@@ -1,6 +1,6 @@
 # Arquitetura da Aplicação
 
-> Status: arquitetura lógica aprovada como monólito modular. TypeScript, Next.js, NestJS, PostgreSQL, Prisma ORM/Prisma Migrate, persistência de sessões no PostgreSQL e BullMQ com Redis para filas foram aprovados. A base local PostgreSQL está validada; a integração inicial do Prisma 7.10.1 na API foi concluída e validada em nível de schema, geração, lifecycle unitário e qualidade. A TASK-007 adicionou o endpoint técnico de verificação PostgreSQL e o teste HTTP de integração; a execução real contra o banco dedicado ainda está pendente.
+> Status: arquitetura lógica aprovada como monólito modular. TypeScript, Next.js, NestJS, PostgreSQL, Prisma ORM/Prisma Migrate, persistência de sessões no PostgreSQL e BullMQ com Redis para filas foram aprovados. A integração Prisma/PostgreSQL está implementada e validada na CI da `main`. A CI #1275, executada no commit `1859e52085ac286373ee9a4aa5130aefc9adf280` em 2026-12-17, aplicou migrations em banco PostgreSQL dedicado, gerou o Prisma Client e concluiu testes, build, Docker Compose, smoke test e E2E com sucesso. A TASK-007 está concluída; não tratar a conectividade real como pendente.
 
 ## 1. Objetivo e princípios
 
@@ -81,7 +81,7 @@ O diagrama representa responsabilidades lógicas, não uma topologia de implanta
 - Para proteção CSRF, o NestJS emitirá e validará um token associado à sessão. O token permanecerá válido durante a sessão; uma nova sessão receberá outro token e logout ou revogação invalidará o anterior. O Next.js obterá o token por mecanismo disponibilizado pela API e o encaminhará em cabeçalho próprio nas requisições mutáveis. POST, PUT, PATCH e DELETE exigirão token válido e `Origin` correspondente a uma allowlist explícita por ambiente, sem curingas. Requisições mutáveis sem `Origin` serão rejeitadas, sem fallback para `Referer`. O navegador acessará o Next.js na mesma origem; CORS será configurado conforme a topologia efetiva, sem liberar acesso público direto à API NestJS.
 - BullMQ utilizará Redis para coordenar filas e workers. Redis não armazenará sessões nem substituirá o PostgreSQL como fonte de verdade dos dados e estados de negócio.
 - Jobs deverão tolerar repetição e falhas. Resultados relevantes ao negócio devem ser persistidos no PostgreSQL; publicação e gravação devem ser coordenadas para evitar inconsistências.
-- O Prisma 7.10.1 está configurado na API com o generator `prisma-client`, saída em `apps/api/src/generated/prisma` e adapter PostgreSQL `@prisma/adapter-pg`. A validação do schema e a geração do cliente foram executadas com sucesso em 2026-11-28. A conectividade real com PostgreSQL permanece para a TASK-007.
+- O Prisma 7.10.1 está configurado na API com o generator `prisma-client`, saída em `apps/api/src/generated/prisma` e adapter PostgreSQL `@prisma/adapter-pg`. A validação do schema e a geração do cliente foram executadas, e a conectividade real com PostgreSQL é exercitada na CI da `main`, que aplica as migrations em banco dedicado e executa os testes integrados.
 - O Prisma Migrate será utilizado para versionar alterações do schema e aplicar migrações de forma controlada. Migrações deverão ser revisadas e testadas; não substituirão o planejamento de constraints e transações.
 - A camada de domínio/aplicação não deve depender diretamente de detalhes do Prisma. A integração ficará concentrada na infraestrutura/repositórios ou adaptadores definidos durante a implementação.
 - Nenhum módulo deve alterar diretamente tabelas ou estado interno de outro módulo sem uma operação de domínio definida.
@@ -119,7 +119,7 @@ O Staging não é fonte de reconciliação financeira real. Não implementar um 
 
 ### 8.0. Admissão global Argon2id (TASK-012 integrada)
 
-A implementação integrada utiliza locks consultivos de sessão do PostgreSQL como semáforo compartilhado entre instâncias: quatro slots globais de execução, oito slots globais de espera e prazo máximo de dois segundos. A operação de verificação mantém a conexão/lock durante o Argon2id e libera em `finally`; a desconexão libera locks automaticamente. A CI da main #46307471756 passou; o teste de concorrência real entre instâncias e o teste de carga permanecem pendentes. Consulte ADR-0017.
+A implementação integrada utiliza locks consultivos de sessão do PostgreSQL como semáforo compartilhado entre instâncias: quatro slots globais de execução, oito slots globais de espera e prazo máximo de dois segundos. A operação de verificação mantém a conexão/lock durante o Argon2id e libera em `finally`; a desconexão libera locks automaticamente. As regressões de concorrência entre instâncias/pools PostgreSQL independentes foram aprovadas nas validações registradas da TASK-012 (PR #18/CI #185 e PR #19/CI #189). A CI atual da `main` também passou. O teste de carga e a calibração no runtime operacional representativo permanecem pendentes. Consulte ADR-0017.
 
 ### 8.1. Aprovadas
 
@@ -143,15 +143,14 @@ A implementação integrada utiliza locks consultivos de sessão do PostgreSQL c
 
 ### 8.3. Pendentes
 
-As decisões abaixo permanecem para a implementação e não devem ser presumidas:
-- Escolha entre Route Handlers e rewrites no BFF, URL interna concreta da API, topologia de rede, configuração de proxy confiável/identificação de IP e CORS conforme os ambientes.
-- Endpoint de obtenção do token CSRF, nome do cabeçalho próprio e allowlist concreta de Origins por ambiente.
-- Detalhes técnicos para revogação imediata transacional, endpoint para encerrar outras sessões, rotação/anti-reuso do identificador e limpeza de sessões expiradas ou revogadas.
-- Medição do custo operacional do baseline Argon2id (implementação validada na TASK-009/CI #116), controles de admissão/concorrência do login e mecanismo local restrito para disponibilizar links de verificação e recuperação; limites específicos contra abuso desses fluxos.
-- Valores numéricos da progressão de bloqueios temporários de autenticação, distintos dos limiares de alerta já aprovados.
-- Topologia de execução dos workers, políticas de retry/backoff, retenção de jobs, monitoramento e eventual uso de outbox.
-- Estratégia de hospedagem e deploy, ferramentas de testes unitários/integração/E2E e versões específicas das dependências.
-- Contratos, DTOs e rotas definitivas da API, que serão registrados a partir da implementação real.
+As decisões e validações abaixo ainda dependem de ambiente ou evolução futura e não devem ser presumidas como concluídas:
+- Topologia de rede de produção, URL interna concreta da API, configuração efetiva de proxy confiável/identificação de IP e validação de CORS conforme os ambientes. O BFF atual utiliza Route Handlers; a confiança em ingress/CIDRs precisa ser validada na implantação.
+- Allowlist concreta de Origins por ambiente e validação operacional da cadeia de proxy. O endpoint `GET /api/v1/auth/csrf` e o cabeçalho `X-CSRF-Token` já estão implementados.
+- Rotação/anti-reuso do identificador de sessão permanece fora do escopo implementado; revogação de sessão, encerramento de outras sessões e limpeza de sessões expiradas/revogadas já possuem implementação.
+- Teste de carga/calibração do Argon2id e validação operacional dos controles de admissão; fluxos reais de verificação e recuperação de e-mail permanecem desativados por decisão aprovada.
+- Topologia e políticas específicas de processamento da AI Assistant (FEAT-010), incluindo Outbox, Dispatcher, fila dedicada e worker de inferência, permanecem planejadas. O worker BullMQ atual executa os ciclos recorrentes de retenção e prazos dos domínios existentes.
+- Estratégia de hospedagem e deploy continua dependente do ambiente de publicação.
+- Os contratos e rotas efetivamente implementados estão registrados em `docs/06-api-guidelines.md`; não há interface interativa Swagger/OpenAPI nesta versão.
 
 Cada decisão técnica relevante será registrada em `docs/adr/` com contexto, alternativas, decisão, consequências e estado.
 
@@ -171,7 +170,7 @@ A arquitetura deve refletir o código existente. Propostas futuras devem estar i
 - `ServiceRequestService` é responsável pela publicação, descoberta, autorização por papel/propriedade, cancelamento e expiração.
 - `ProposalService` controla envio, edição versionada, retirada, recusa e aceite das propostas.
 - A aceitação bloqueia a solicitação e realiza as transições de proposta/solicitação e a criação do contrato em uma única transação PostgreSQL.
-- O worker recorrente existente executa a expiração de solicitações; as propostas PENDING associadas são encerradas na mesma transação. Listagens e ações também reconciliam registros vencidos.
+- O processo `apps/api/src/worker/main.ts` executa um worker BullMQ recorrente. Cada execução coordena a limpeza de registros de autenticação expirados, expiração de solicitações e propostas PENDING associadas, processamento de prazos de pagamentos, processamento de prazos de ocorrências e exclusão de notificações vencidas. As operações de cada domínio permanecem encapsuladas em seus respectivos serviços; o worker atua como orquestrador.
 - O Next.js expõe somente as rotas do BFF allowlist; o NestJS permanece responsável pela validação, sessão, CSRF, autorização e regras de domínio.
 - Anexos opcionais usam armazenamento BYTEA no PostgreSQL, com limites rígidos, validação de assinatura e download autenticado; não há URLs públicas ou dependência de bucket externo no MVP.
 
@@ -196,7 +195,7 @@ Estes parâmetros registram decisões aprovadas, não implementação concluída
 - PaymentGatewayService encapsula a API externa; token Bearer e URL do gateway são configurados exclusivamente no backend. O navegador nunca chama o gateway diretamente.
 - O aceite cria Payment INITIAL na mesma transação do contrato. A aprovação Staging validada e explicitamente simulada move o contrato para IN_PROGRESS.
 - A conclusão pelo prestador cria Payment FINAL com vencimento em 24 horas. A aprovação simulada final move a contratação para PAID.
-- O worker recorrente existente processa expiração do INITIAL e lembrete do FINAL. O cancelamento externo só é registrado depois de resposta Staging válida; falha de integração mantém o estado local pendente para nova execução.
+- O mesmo worker recorrente chama `PaymentService.processDueDeadlines()` para processar vencimento do pagamento INITIAL e lembrete do FINAL. O cancelamento externo só é registrado depois de resposta Staging válida; falha de integração mantém o estado local pendente para nova execução.
 - O painel /contracts apresenta estado, método e histórico de tentativas. A UI informa que o Staging é simulado e não movimenta dinheiro.
 - A aplicação persiste o histórico no PostgreSQL porque o Staging não persiste recursos. Não há webhook confiável ou processamento real de liquidação implementado.
 
@@ -207,4 +206,4 @@ O módulo de notificações mantém registros persistentes no PostgreSQL. Os mó
 
 O módulo expõe operações de listagem paginada, contador de não lidas, leitura individual e leitura em massa. A autorização é sempre derivada da sessão autenticada; o serviço resolve o destino contextual verificando a propriedade/participação no recurso. O navegador não recebe nem controla URLs arbitrárias.
 
-O worker recorrente existente também exclui notificações cujo prazo de retenção de 90 dias venceu. A limpeza não altera solicitações, propostas, contratações, pagamentos ou auditorias. Eventos de ocorrências e reembolsos serão conectados quando esses domínios forem implementados.
+O worker recorrente também executa `NotificationService.deleteExpired()` para excluir notificações após o prazo de retenção de 90 dias e `OccurrenceService.processDeadlines()` para processar prazos e transições do fluxo de ocorrências. Portanto, ocorrências já participam do ciclo de vida assíncrono atual; a arquitetura da AI Assistant (FEAT-010) permanece planejada e não deve ser confundida com esse worker existente.

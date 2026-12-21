@@ -14,7 +14,7 @@ Reembolsos reais não serão declarados concluídos sem confirmação do gateway
 
 ## Tasks
 
-- [x] TASK-018 — Fundação persistente de ocorrências e cancelamentos — IN_REVIEW.
+- [x] TASK-018 — Fundação persistente de ocorrências e cancelamentos — DONE.
 - [x] API de abertura, resposta, mensagens e anexos.
 - [x] Decisão, revisão, encerramento e auditoria administrativa.
 - [x] Cancelamento consensual e efeitos financeiros.
@@ -35,11 +35,11 @@ Reembolsos reais não serão declarados concluídos sem confirmação do gateway
 
 ## Estado atual
 
-Os fluxos de ocorrência, cancelamento e governança administrativa estão implementados na branch local `feat/mvp-final-delivery`. O cadastro de ADMIN usa senha aleatória temporária, exibida uma única vez, e exige sua troca antes de qualquer operação autenticada, exceto troca de senha e logout; a troca revoga todas as sessões da senha temporária. A criação do primeiro SUPER_ADMIN é feita por comando de provisionamento controlado, sem rota pública: executar `pnpm --filter @ponte-servicos/api build`, configurar `SUPER_ADMIN_BOOTSTRAP_NAME`, `SUPER_ADMIN_BOOTSTRAP_EMAIL` e `SUPER_ADMIN_BOOTSTRAP_PASSWORD` (mínimo de 16 caracteres) no ambiente e executar `pnpm --filter @ponte-servicos/api bootstrap:super-admin`. O comando falha se já houver um SUPER_ADMIN e não imprime a senha.
+Os fluxos de ocorrência, cancelamento e governança administrativa estão integrados à `main`. A árvore atual contém os controllers e services de ocorrências, os modelos Prisma e migrations correspondentes, além da composição do módulo e dos fluxos web. A referência histórica à branch `feat/mvp-final-delivery` descreve a origem do trabalho, não sua localização atual. O cadastro de ADMIN usa senha aleatória temporária, exibida uma única vez, e exige sua troca antes de qualquer operação autenticada, exceto troca de senha e logout; a troca revoga todas as sessões da senha temporária. A criação do primeiro SUPER_ADMIN é feita por comando de provisionamento controlado, sem rota pública: executar `pnpm --filter @ponte-servicos/api build`, configurar `SUPER_ADMIN_BOOTSTRAP_NAME`, `SUPER_ADMIN_BOOTSTRAP_EMAIL` e `SUPER_ADMIN_BOOTSTRAP_PASSWORD` (mínimo de 16 caracteres) no ambiente e executar `pnpm --filter @ponte-servicos/api bootstrap:super-admin`. O comando falha se já houver um SUPER_ADMIN e não imprime a senha.
 
 O painel SUPER_ADMIN permite pesquisar, atualizar, ativar e desativar contas ADMIN; contas com ocorrências abertas atribuídas não podem ser desativadas antes da reatribuição. ADMIN e SUPER_ADMIN podem pesquisar CLIENT/PROVIDER e bloquear/desbloquear contas com justificativa e auditoria. O usuário bloqueado pode solicitar revisão após validar e-mail e senha (sem criar sessão); o pedido não altera o bloqueio. Um código aleatório permite consultar o resultado e é armazenado no banco somente como hash. A decisão de revisão exige justificativa e, quando há outro administrador ativo, não pode ser feita por quem aplicou o bloqueio.
 
-## Validação local
+## Validação registrada durante o desenvolvimento
 
 - `pnpm test` passou com 265 testes aprovados e 1 ignorado.
 - `pnpm lint`, `pnpm typecheck`, `pnpm build` e Prettier nos arquivos alterados passaram.
@@ -49,7 +49,9 @@ O painel SUPER_ADMIN permite pesquisar, atualizar, ativar e desativar contas ADM
 - O teste do gateway valida que somente uma resposta explícita `refunded` em Staging é aceita como confirmação simulada; não comprova estorno financeiro real.
 - `pnpm check` continua falhando no Prettier global por arquivos existentes fora de formatação; os arquivos alterados nesta entrega passam na verificação direcionada. Não foi feita reformatagem abrangente.
 - A execução E2E emitiu um aviso não bloqueante de depreciação do pacote `pg` sobre chamadas concorrentes a `client.query()`; não foi investigado por estar fora do escopo desta correção.
-- A CI para um SHA final ainda não foi executada. As alterações permanecem locais, sem commit e sem push, conforme solicitado.
+- Integração confirmada na `main` pelo código versionado em `1859e52085ac286373ee9a4aa5130aefc9adf280`.
+- A CI #1275, executada nesse SHA em 2026-12-17, concluiu com sucesso: migrations PostgreSQL, geração Prisma, formatação, lint, typecheck, testes, build, validação Docker Compose, smoke test e E2E Chromium.
+- A evidência de CI confirma a validação automatizada do SHA atual; não comprova estorno financeiro real, que continua limitado à simulação Staging.
 
 | Cenário | Tipo | Resultado | Evidência |
 |---|---|---|---|

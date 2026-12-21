@@ -1,7 +1,7 @@
 # TASK-018 — Fundação persistente de ocorrências e cancelamentos
 
 - **Feature:** FEAT-009 — Ocorrências, cancelamentos e decisões administrativas
-- **Estado:** IN_REVIEW
+- **Estado:** DONE
 - **Data:** 2026-12-01
 - **Requisitos relacionados:** seção 6 de `docs/02-functional-requirements.md`
 - **Dependências:** modelos Contract, Payment, User e Notification existentes
@@ -26,14 +26,13 @@ Criar a fundação PostgreSQL/Prisma para ocorrências, mensagens, anexos, decis
 - Decisão automática de culpa ou reembolso.
 - Integração de estorno ao gateway.
 
-## Evidências locais
+## Evidências de validação
 
-- Prisma schema validado e Client gerado.
-- Migration `20261201000000_occurrences_and_cancellations` aplicada no PostgreSQL de teste.
-- Teste de integração persistente aprovado com 2 cenários.
-- Lint, typecheck e build aprovados nesta branch.
-- A Task permanece IN_REVIEW até validação da CI no SHA publicado.
+- Prisma schema e Client validados.
+- Migrations `20261201000000_occurrences_and_cancellations`, `20261202000000_occurrence_workflow_governance` e `20261203000000_admin_account_governance` estão versionadas na `main`.
+- A CI #1275, no SHA `1859e52085ac286373ee9a4aa5130aefc9adf280`, aplicou as migrations em PostgreSQL dedicado e concluiu com sucesso os testes, build e E2E.
+- A implementação persistente está presente em `apps/api/prisma/schema.prisma`, com serviços e controllers de ocorrências integrados ao `AppModule`.
 
 ## Alterações incrementais posteriores
 
-A migration `20261202000000_occurrence_workflow_governance` amplia a persistência de análise, prazos, impedimentos e decisões. A migration `20261203000000_admin_account_governance` adiciona troca obrigatória da senha inicial, auditoria do ciclo de vida de administradores e solicitações/decisões de revisão de bloqueio. Nesta branch, o runner E2E aplicou as migrations em PostgreSQL isolado, a persistência foi validada e a jornada integrada passou. A aprovação da CI no SHA final permanece pendente.
+A migration `20261202000000_occurrence_workflow_governance` amplia a persistência de análise, prazos, impedimentos e decisões. A migration `20261203000000_admin_account_governance` adiciona troca obrigatória da senha inicial, auditoria do ciclo de vida de administradores e solicitações/decisões de revisão de bloqueio. As três migrations estão integradas à `main` e são aplicadas na CI atual. O escopo desta Task — fundação persistente — está concluído. As APIs, interfaces e fluxos integrados pertencem aos demais critérios da FEAT-009, que permanece `IN_REVIEW`.
