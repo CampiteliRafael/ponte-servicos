@@ -35,7 +35,7 @@ A API disponibiliza `GET /api/v1/health/database` para verificar a conectividade
 
 ## 4. Autenticação e autorização
 
-Estratégia aprovada: cadastro/login por e-mail e senha e sessão identificada por cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem atributo `Domain` e com `Secure` habilitado em produção/HTTPS (desabilitado somente no desenvolvimento local por HTTP). A sessão expira após 30 minutos de inatividade, respeitando duração absoluta máxima de 24 horas. O NestJS autentica credenciais, valida sessões e executa autorização; o Next.js apresenta as interfaces de autenticação. A política de invalidação está definida no ADR-0014. A implementação técnica da revogação e os endpoints concretos ainda serão desenvolvidos.
+Estratégia aprovada: cadastro/login por e-mail e senha e sessão identificada por cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem atributo `Domain` e com `Secure` habilitado em produção/HTTPS (desabilitado somente no desenvolvimento local por HTTP). A sessão expira após 30 minutos de inatividade, respeitando duração absoluta máxima de 24 horas. O NestJS autentica credenciais, valida sessões e executa autorização; o Next.js apresenta as interfaces de autenticação. A política de invalidação está definida no ADR-0014. A revogação está implementada por `SessionService` e exposta por `POST /api/v1/auth/logout` (revoga a sessão atual) e `POST /api/v1/auth/sessions/close-others` (revoga as demais sessões). A administração também pode bloquear/desbloquear contas CLIENT/PROVIDER com revogação de sessões e auditoria transacional.
 
 - Endpoints privados exigem sessão válida; operações mutáveis também exigem CSRF vinculado à sessão e Origin permitido.
 - A autorização é aplicada no backend em cada operação e recurso. Os endpoints administrativos desta Feature permitem ADMIN/SUPER_ADMIN bloquear ou desbloquear somente CLIENT/PROVIDER, com justificativa obrigatória e auditoria transacional.
@@ -191,10 +191,10 @@ Toda alteração de endpoint deve atualizar a especificação OpenAPI, exemplos 
 - Limite geral do corpo: 1 MB. Uploads de arquivos/anexos não estão cobertos por exceção implícita; terão política específica quando o módulo for implementado.
 - Erros devem usar códigos HTTP apropriados e formato estruturado. O BFF preserva status relevantes; detalhes internos, stack traces e consultas SQL não podem ser expostos.
 - Requisições mutáveis (POST, PUT, PATCH e DELETE) exigem token CSRF associado à sessão e `Origin` correspondente a allowlist explícita por ambiente, sem curingas. Ausência de `Origin` ou origem não autorizada é rejeitada, sem fallback para `Referer`. O BFF preserva o `Origin` original e o cabeçalho CSRF no encaminhamento.
-- O token CSRF permanece válido durante a sessão; nova sessão recebe token novo e logout/revogação invalida o anterior. Endpoint de obtenção e nome do cabeçalho serão definidos durante a implementação.
+- O token CSRF é obtido por `GET /api/v1/auth/csrf` e enviado no cabeçalho `X-CSRF-Token` nas operações mutáveis. O token é associado à sessão quando autenticado; logout/revogação invalida a associação anterior. O controller também disponibiliza token para fluxos sem sessão, conforme a implementação atual.
 - O navegador chama somente o BFF Next.js. A API NestJS é privada no MVP e recebe chamadas server-to-server autenticadas por credencial interna.
 
-Os detalhes exatos dos schemas OpenAPI, DTOs, cabeçalhos, endpoints e limites específicos de anexos serão definidos junto à implementação. Esta seção não declara endpoints implementados.
+Os contratos descritos neste documento devem acompanhar os controllers e DTOs efetivamente versionados. Não há interface interativa Swagger/OpenAPI nesta versão. Endpoints ainda não implementados devem permanecer identificados como planejados, sem serem apresentados como contratos disponíveis.
 
 ## 13. Contratações e pagamentos — FEAT-005
 
